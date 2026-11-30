@@ -2791,51 +2791,43 @@ export default function PusatLaporanPage() {
       key: ExtendedDivisionKey;
       code: string;
       title: string;
-      subtitle: string;
     }> = [
-      { key: 'administrasi', code: 'Bab I', title: 'Administrasi & Santri', subtitle: 'Sekretaris Pondok' },
-      { key: 'keuangan', code: 'Bab II', title: 'Keuangan Pesantren', subtitle: 'Bendahara Pondok' },
-      { key: 'kegiatan', code: 'Bab III', title: 'Kegiatan Pondok', subtitle: 'Sie Kegiatan' },
-      { key: 'perizinan', code: 'Bab IV', title: 'Perizinan Pulang', subtitle: 'Sie Keamanan' },
-      { key: 'keamanan', code: 'Bab V', title: 'Keamanan & Pelanggaran', subtitle: 'Sie Keamanan' },
-      { key: 'jamaah', code: 'Bab VI', title: 'Absen Sholat Jamaah', subtitle: 'Sie Kegiatan / Jamaah' },
-      { key: 'kesehatan', code: 'Bab VII', title: 'Kesehatan (Poskestren)', subtitle: 'Sie Kesehatan' },
-      { key: 'dapur', code: 'Bab VIII', title: 'Dapur & Konsumsi', subtitle: 'Sie Dapur' },
-      { key: 'sarpras', code: 'Bab IX', title: 'Sarana & Prasarana', subtitle: 'Sie Sarpras' },
-      { key: 'laundry', code: 'Bab X', title: 'Sie Laundry Pondok', subtitle: 'Sie Laundry' },
-      { key: 'kebersihan', code: 'Bab XI', title: 'Kebersihan & Piket', subtitle: 'Sie Kebersihan' },
-      { key: 'koperasi', code: 'Bab XII', title: 'Koperasi Pondok', subtitle: 'Sie Koperasi' },
-      { key: 'psb', code: 'Bab XIII', title: 'Pendaftaran Santri Baru (PSB)', subtitle: 'Panitia PSB' },
+      { key: 'administrasi', code: 'Bab I', title: 'Administrasi & Santri' },
+      { key: 'keuangan', code: 'Bab II', title: 'Keuangan Pesantren' },
+      { key: 'kegiatan', code: 'Bab III', title: 'Kegiatan Pondok' },
+      { key: 'perizinan', code: 'Bab IV', title: 'Perizinan Pulang' },
+      { key: 'keamanan', code: 'Bab V', title: 'Keamanan & Pelanggaran' },
+      { key: 'jamaah', code: 'Bab VI', title: 'Absen Sholat Jamaah' },
+      { key: 'kesehatan', code: 'Bab VII', title: 'Kesehatan (Poskestren)' },
+      { key: 'dapur', code: 'Bab VIII', title: 'Dapur & Konsumsi' },
+      { key: 'sarpras', code: 'Bab IX', title: 'Sarana & Prasarana' },
+      { key: 'laundry', code: 'Bab X', title: 'Sie Laundry Pondok' },
+      { key: 'kebersihan', code: 'Bab XI', title: 'Kebersihan & Piket' },
+      { key: 'koperasi', code: 'Bab XII', title: 'Koperasi Pondok' },
+      { key: 'psb', code: 'Bab XIII', title: 'Pendaftaran Santri Baru (PSB)' },
     ];
 
-    const out: Array<{ code: string; title: string; subtitle: string }> = [];
+    const out: Array<{ tocKey: string; code: string; title: string }> = [];
     const adminIncluded =
       !isExtraKey(scope) &&
       (scope === 'gabungan' ? baseSelectedDivisions.includes('administrasi') : scope === 'administrasi');
     if (adminIncluded) {
       out.push({
-        code: 'Bagian A',
+        tocKey: 'personalia',
+        code: '',
         title: 'Struktur Personalia Pengurus Aktif',
-        subtitle: 'Dewan Harian & Divisi-Divisi (1 Lembar)',
       });
       out.push({
-        code: 'Bagian B',
+        tocKey: 'musyrif',
+        code: '',
         title: 'Daftar Musyrif Kamar',
-        subtitle: `${kamarOrder.length} Kamar Santri (1 Lembar)`,
-      });
-    }
-    if (scope === 'gabungan' && baseSelectedDivisions.length > 0) {
-      out.push({
-        code: 'Ikhtisar',
-        title: 'Ringkasan Eksekutif Pondok',
-        subtitle: 'Indikator Utama Seluruh Divisi',
       });
     }
     for (const item of BAB_TOC_LIST) {
       const included =
         scope === 'gabungan' ? selectedDivisions.includes(item.key) : item.key === scope;
       if (included) {
-        out.push({ code: item.code, title: item.title, subtitle: item.subtitle });
+        out.push({ tocKey: `bab-${item.key}`, code: item.code, title: item.title });
       }
     }
     const keuanganIncluded =
@@ -2848,16 +2840,16 @@ export default function PusatLaporanPage() {
       bundle.keuangan.lampiranNotaList.length > 0
     ) {
       out.push({
+        tocKey: 'lampiran-nota',
         code: 'Lampiran',
         title: 'Lampiran Nota Keuangan',
-        subtitle: `${bundle.keuangan.lampiranNotaList.length} Berkas Bukti Transaksi`,
       });
     }
     if (showCoverAndApproval) {
       out.push({
+        tocKey: 'penutup',
         code: 'Penutup',
         title: 'Lembar Pengesahan',
-        subtitle: 'Ketua Pondok, Sekretaris, & Pengasuh Pondok',
       });
     }
     return out;
@@ -2865,7 +2857,6 @@ export default function PusatLaporanPage() {
     scope,
     baseSelectedDivisions,
     selectedDivisions,
-    kamarOrder.length,
     showNotaLampiran,
     bundle,
     showCoverAndApproval,
@@ -3506,6 +3497,9 @@ export default function PusatLaporanPage() {
         docRoot
           .querySelectorAll('[data-siap-cat-label="true"]')
           .forEach((node) => node.removeAttribute('data-siap-cat-label'));
+        docRoot
+          .querySelectorAll('[data-siap-toc-target]')
+          .forEach((node) => node.removeAttribute('data-siap-toc-target'));
       }
     };
 
@@ -3514,6 +3508,92 @@ export default function PusatLaporanPage() {
     if (loading || !bundle) {
       return cleanupDomPatches;
     }
+
+    const updateTocPageNumbers = () => {
+      const printShell = document.querySelector<HTMLElement>('[data-siap-print-shell="true"]');
+      const tocSection = document.querySelector<HTMLElement>('[data-siap-toc-page="true"]');
+      const printBody = document.querySelector<HTMLElement>('[data-siap-print-body="true"]');
+      if (!printShell || !tocSection || !printBody) return;
+
+      const theadEl = printShell.querySelector<HTMLElement>(':scope > thead');
+      const kopHeightPx = theadEl && theadEl.getBoundingClientRect().height > 20
+        ? theadEl.getBoundingClientRect().height
+        : 74;
+      // Tinggi A4 (297mm) - margin atas/bawah (18mm) = 279mm (~1054px) dikurangi kop ringkas
+      const usablePagePx = Math.max(760, 1054 - kopHeightPx - 14);
+      const isLayoutVisible = printBody.getBoundingClientRect().width > 100;
+
+      let currentPage = showCoverAndApproval ? 2 : 1;
+      if (showCoverAndApproval) {
+        const tocHeight = isLayoutVisible ? tocSection.getBoundingClientRect().height : 0;
+        const tocPages =
+          tocHeight > 0 ? Math.max(1, Math.ceil((tocHeight - 12) / usablePagePx)) : 1;
+        currentPage += tocPages;
+      }
+
+      const pageMap = new Map<string, number>();
+      const allPageStartEls = Array.from(
+        printBody.querySelectorAll<HTMLElement>('[data-siap-page-start="true"]')
+      ).filter((el) => {
+        if (
+          el.closest(
+            '[data-siap-hidden-personalia="true"], [data-siap-hidden-cover="true"], [data-siap-hidden-kop="true"], [data-siap-hidden-approval="true"], [data-siap-hidden-chart="true"], [data-siap-hidden-dup="true"]'
+          )
+        ) {
+          return false;
+        }
+        if (el.hasAttribute('data-siap-hidden-chart') || el.hasAttribute('data-siap-hidden-approval')) {
+          return false;
+        }
+        return true;
+      });
+
+      const outermostPageStarts = allPageStartEls.filter(
+        (cand) => !allPageStartEls.some((other) => other !== cand && other.contains(cand))
+      );
+
+      outermostPageStarts.forEach((sec) => {
+        const secStartPage = currentPage;
+        const selfKey = sec.getAttribute('data-siap-toc-target');
+        if (selfKey) {
+          pageMap.set(selfKey, secStartPage);
+        }
+
+        const nestedTargets = Array.from(
+          sec.querySelectorAll<HTMLElement>('[data-siap-toc-target]')
+        );
+        const secRect = isLayoutVisible ? sec.getBoundingClientRect() : null;
+
+        nestedTargets.forEach((nested) => {
+          const nKey = nested.getAttribute('data-siap-toc-target');
+          if (!nKey || pageMap.has(nKey)) return;
+          if (secRect && isLayoutVisible) {
+            const relTop = Math.max(0, nested.getBoundingClientRect().top - secRect.top);
+            pageMap.set(nKey, secStartPage + Math.floor(relTop / usablePagePx));
+          } else {
+            pageMap.set(nKey, secStartPage);
+          }
+        });
+
+        let secPages = 1;
+        if (
+          sec.getAttribute('data-siap-personalia-sheet') === 'pengurus' ||
+          sec.getAttribute('data-siap-personalia-sheet') === 'musyrif' ||
+          sec.getAttribute('data-siap-approval') === 'true'
+        ) {
+          secPages = 1;
+        } else if (secRect && secRect.height > 20) {
+          secPages = Math.max(1, Math.ceil((secRect.height - 16) / usablePagePx));
+        }
+        currentPage += secPages;
+      });
+
+      tocSection.querySelectorAll<HTMLElement>('[data-siap-toc-page-num]').forEach((numEl) => {
+        const key = numEl.getAttribute('data-siap-toc-page-num') || '';
+        const resolved = pageMap.get(key);
+        numEl.textContent = resolved ? String(resolved) : '-';
+      });
+    };
 
     const enforceReportFontFloor = (root: HTMLElement) => {
       root.querySelectorAll<HTMLElement>('[data-siap-xaxis-label="true"]').forEach((el) => {
@@ -3544,7 +3624,12 @@ export default function PusatLaporanPage() {
       document
         .querySelectorAll<HTMLElement>('[data-siap-laporan-doc="true"]')
         .forEach((standaloneDoc) => enforceReportFontFloor(standaloneDoc));
-      return cleanupDomPatches;
+      updateTocPageNumbers();
+      window.addEventListener('beforeprint', updateTocPageNumbers);
+      return () => {
+        window.removeEventListener('beforeprint', updateTocPageNumbers);
+        cleanupDomPatches();
+      };
     }
 
     const searchContainer =
@@ -3738,31 +3823,32 @@ export default function PusatLaporanPage() {
     const origLogoImg = Array.from(searchContainer.querySelectorAll<HTMLImageElement>('img')).find(
       (img) => {
         const src = img.getAttribute('src') || '';
-        if (!src) return false;
+        const alt = img.getAttribute('alt') || '';
+        if (!src || /kop\s+surat/i.test(alt)) return false;
         if (approvalEl && approvalEl.contains(img)) return false;
         if (outermostDivSections.some((d) => d.contains(img))) return false;
         return isBeforeMainDivs(img);
       }
     );
-    if (origLogoImg) {
-      const liveLogoSrc = origLogoImg.getAttribute('src') || '';
-      if (liveLogoSrc) {
-        Promise.resolve().then(() => {
-          setPondokLogoUrl((prev) => prev || liveLogoSrc);
-        });
-        document.querySelectorAll<HTMLImageElement>('[data-siap-live-logo="true"]').forEach((imgEl) => {
-          imgEl.setAttribute('src', liveLogoSrc);
-          imgEl.classList.remove('hidden');
-        });
-      }
+    const liveLogoSrc =
+      origLogoImg?.getAttribute('src') || bundle?.pengaturan?.logo_url || '';
+    if (liveLogoSrc) {
+      Promise.resolve().then(() => {
+        setPondokLogoUrl((prev) => prev || liveLogoSrc);
+      });
+      document.querySelectorAll<HTMLImageElement>('[data-siap-live-logo="true"]').forEach((imgEl) => {
+        imgEl.setAttribute('src', liveLogoSrc);
+        imgEl.classList.remove('hidden');
+      });
     }
 
+    // Sembunyikan kontainer TERLUAR sampul lama & kop lama sebelum Bab I
     const origCoverCandidates = Array.from(
       searchContainer.querySelectorAll<HTMLElement>('section, div, header')
     ).filter((el) => {
       if (!isBeforeMainDivs(el)) return false;
       const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      if (!txt || txt.length > 3500) return false;
+      if (!txt || txt.length > 4500) return false;
       if (
         /Ringkasan\s+Eksekutif|Struktur\s+Personalia|\bDEWAN\s+HARIAN\b|DOKUMEN\s+LAPORAN\s+RESMI/i.test(
           txt
@@ -3770,12 +3856,15 @@ export default function PusatLaporanPage() {
       ) {
         return false;
       }
-      return /CAKUPAN\s+DATA\s+LAPORAN|LAPORAN\s+(?:GABUNGAN|BULANAN|MINGGUAN|OPERASIONAL)\s+PENGURUS/i.test(
-        txt
+      return (
+        /CAKUPAN\s+DATA\s+LAPORAN|LAPORAN\s+(?:GABUNGAN|BULANAN|MINGGUAN|OPERASIONAL)\s+PENGURUS/i.test(
+          txt
+        ) ||
+        (/Disusun\s+oleh\s*:/i.test(txt) && /Dicetak\s*:/i.test(txt))
       );
     });
     origCoverCandidates
-      .filter((cand) => !origCoverCandidates.some((other) => other !== cand && cand.contains(other)))
+      .filter((cand) => !origCoverCandidates.some((other) => other !== cand && other.contains(cand)))
       .forEach((coverEl) => {
         coverEl.setAttribute('data-siap-hidden-cover', 'true');
       });
@@ -3786,7 +3875,7 @@ export default function PusatLaporanPage() {
       if (!isBeforeMainDivs(el)) return false;
       if (el.closest('[data-siap-hidden-cover="true"]')) return false;
       const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      if (!txt || txt.length > 900) return false;
+      if (txt.length > 900) return false;
       if (
         /Ringkasan\s+Eksekutif|Struktur\s+Personalia|\bDEWAN\s+HARIAN\b|CAKUPAN\s+DATA\s+LAPORAN|LAPORAN\s+GABUNGAN/i.test(
           txt
@@ -3794,14 +3883,16 @@ export default function PusatLaporanPage() {
       ) {
         return false;
       }
+      const hasKopImg = Boolean(el.querySelector('img[alt*="Kop Surat" i]'));
       return (
+        hasKopImg ||
         /DOKUMEN\s+LAPORAN\s+RESMI/i.test(txt) ||
         ((/معهد النور|PONDOK\s+PESANTREN\s+AN-NUR\s+1/i.test(txt)) &&
           /(?:0341|805610|Diponegoro|Bululawang)/i.test(txt))
       );
     });
     origKopCandidates
-      .filter((cand) => !origKopCandidates.some((other) => other !== cand && cand.contains(other)))
+      .filter((cand) => !origKopCandidates.some((other) => other !== cand && other.contains(cand)))
       .forEach((kopEl) => {
         kopEl.setAttribute('data-siap-hidden-kop', 'true');
       });
@@ -5235,10 +5326,22 @@ export default function PusatLaporanPage() {
 
         const totalRows: HTMLTableRowElement[] = [];
         const roomRows: Array<{ row: HTMLTableRowElement; name: string }> = [];
+        const seenRoomNames = new Set<string>();
         allCollectedRows.forEach((r) => {
+          if (r.closest('thead') || r.closest('tfoot')) return;
+          const cellEls = Array.from(r.children) as HTMLElement[];
+          if (cellEls.length > 0 && cellEls.every((c) => c.tagName === 'TH')) return;
           const cells = Array.from(r.querySelectorAll('td, th')).map((c) =>
             (c.textContent || '').replace(/\s+/g, ' ').trim()
           );
+          if (cells.length === 0) return;
+          const nonNumericCells = cells.filter((c) => c && !/^\d+\.?$/.test(c));
+          if (
+            nonNumericCells.length > 0 &&
+            nonNumericCells.every((c) => /^(?:no\.?|kamar|jumlah(?:\s+santri)?)$/i.test(c))
+          ) {
+            return;
+          }
           const rowText = (r.textContent || '').replace(/\s+/g, ' ').trim();
           const firstCell = cells[0] || '';
           if (/^(total|jumlah\s+seluruh|grand\s+total)\b/i.test(firstCell) || /^total\b/i.test(rowText)) {
@@ -5248,7 +5351,13 @@ export default function PusatLaporanPage() {
               (detectedKamarCol >= 0 ? cells[detectedKamarCol] : '') ||
               cells.find((c) => c && !/^\d+\.?$/.test(c)) ||
               firstCell;
-            if (roomName) {
+            const normKey = roomName.replace(/\s+/g, ' ').trim().toLowerCase();
+            if (
+              roomName &&
+              !/^(?:no\.?|kamar|jumlah(?:\s+santri)?)$/i.test(normKey) &&
+              !seenRoomNames.has(normKey)
+            ) {
+              seenRoomNames.add(normKey);
               roomRows.push({ row: r, name: roomName });
             }
           }
@@ -5340,13 +5449,11 @@ export default function PusatLaporanPage() {
           kamarGrid.className = 'grid grid-cols-2 gap-4 items-start';
 
           const leftWrap = document.createElement('div');
-          leftWrap.className =
-            'min-w-0 rounded-xl overflow-hidden border border-slate-200 bg-white siap-table-card';
+          leftWrap.className = 'min-w-0 bg-white siap-table-card';
           leftWrap.appendChild(buildHalfTable(leftEntries.map((e) => e.row), 1));
 
           const rightWrap = document.createElement('div');
-          rightWrap.className =
-            'min-w-0 rounded-xl overflow-hidden border border-slate-200 bg-white siap-table-card';
+          rightWrap.className = 'min-w-0 bg-white siap-table-card';
           rightWrap.appendChild(
             buildHalfTable(
               rightEntries.map((e) => e.row),
@@ -6263,7 +6370,42 @@ export default function PusatLaporanPage() {
       tbl.setAttribute('data-siap-sorted-asc', 'true');
     });
 
-    // 4. Seragamkan sudut agak lengkung (rounded-xl overflow-hidden border) pada seluruh kartu & tabel laporan
+    // 4. Tandai target Daftar Isi & seragamkan tabel hitam bersudut membulat tanpa pemotongan sisi kanan
+    const tocTargetMappings: Array<[HTMLElement | null, string]> = [
+      [div1ScopeEl, 'bab-administrasi'],
+      [div2El, 'bab-keuangan'],
+      [div3El, 'bab-kegiatan'],
+      [div4El, 'bab-perizinan'],
+      [div5El, 'bab-keamanan'],
+      [div6El, 'bab-jamaah'],
+      [div7El, 'bab-kesehatan'],
+      [div8El, 'bab-dapur'],
+      [div9El, 'bab-sarpras'],
+      [div10El, 'bab-laundry'],
+    ];
+    tocTargetMappings.forEach(([el, tocKey]) => {
+      if (el) el.setAttribute('data-siap-toc-target', tocKey);
+    });
+    if (div2El) {
+      const notaTarget = Array.from(
+        div2El.querySelectorAll<HTMLElement>('h3, h4, h5, p, div')
+      ).find((el) => {
+        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        return /Lampiran\s+(?:Scan\s+)?Nota\s+(?:Pembelian|Keuangan)/i.test(txt) && txt.length < 180;
+      });
+      if (notaTarget) {
+        (notaTarget.parentElement && notaTarget.parentElement !== div2El
+          ? notaTarget.parentElement
+          : notaTarget
+        ).setAttribute('data-siap-toc-target', 'lampiran-nota');
+      }
+    }
+    const visibleApproval =
+      searchContainer.querySelector<HTMLElement>('[data-siap-approval="true"]:not([data-siap-hidden-approval="true"])');
+    if (visibleApproval) {
+      visibleApproval.setAttribute('data-siap-toc-target', 'penutup');
+    }
+
     searchContainer.querySelectorAll<HTMLTableElement>('table').forEach((tbl) => {
       if (tbl.closest('[data-siap-hidden-personalia="true"]')) return;
       if (tbl.closest('[data-siap-hidden-approval="true"]')) return;
@@ -6273,23 +6415,24 @@ export default function PusatLaporanPage() {
       if (tbl.closest('[data-siap-hidden-kegiatan-foto="true"]')) return;
       if (tbl.closest('[data-siap-hidden-dup="true"]')) return;
       if (tbl.closest('[data-siap-hidden-chart="true"]')) return;
-      if (tbl.closest('.siap-table-card')) return;
+      if (tbl.hasAttribute('data-siap-print-shell')) return;
       tbl.setAttribute('data-siap-table-styled', 'true');
       const pWrap = tbl.parentElement;
       if (
         pWrap &&
         pWrap !== searchContainer &&
         pWrap.children.length === 1 &&
-        /overflow|rounded|border/i.test(pWrap.className || '')
+        /overflow|rounded|border|siap-table-card/i.test(pWrap.className || '')
       ) {
         pWrap.setAttribute('data-siap-table-wrap', 'true');
-        pWrap.classList.add('rounded-xl', 'overflow-hidden', 'border', 'border-slate-200');
       }
     });
 
     searchContainer.querySelectorAll<HTMLElement>('div, section').forEach((el) => {
       if (el === searchContainer) return;
       if (el.hasAttribute('data-siap-approval') || el.closest('[data-siap-approval="true"]')) return;
+      if (el.hasAttribute('data-siap-table-wrap') || el.classList.contains('siap-table-card')) return;
+      if (el.querySelector('table')) return;
       if (el.closest('[data-siap-hidden-personalia="true"]')) return;
       if (el.closest('[data-siap-hidden-approval="true"]')) return;
       if (el.closest('[data-siap-hidden-kamar="true"]')) return;
@@ -6310,10 +6453,15 @@ export default function PusatLaporanPage() {
       }
     });
 
-    // 5. Pastikan hierarki font A4 rapi (chart labels 8pt, table 8.5pt, narasi 9.5pt, heading 11.5pt)
+    // 5. Pastikan hierarki font A4 rapi & sinkronkan nomor halaman riil di Daftar Isi
     enforceReportFontFloor(searchContainer);
+    updateTocPageNumbers();
+    window.addEventListener('beforeprint', updateTocPageNumbers);
 
-    return cleanupDomPatches;
+    return () => {
+      window.removeEventListener('beforeprint', updateTocPageNumbers);
+      cleanupDomPatches();
+    };
   }, [
     loading,
     bundle,
@@ -6438,6 +6586,7 @@ export default function PusatLaporanPage() {
           (scope === 'gabungan' && extraSelectedDivisions.includes('kebersihan'))) && (
           <section
             data-siap-page-start={hasBeforeXi ? 'true' : undefined}
+            data-siap-toc-target="bab-kebersihan"
             className={`bg-white border border-slate-200 rounded-xl overflow-hidden p-5 sm:p-6 space-y-4 print:border-slate-300 ${
               hasBeforeXi ? 'print:break-before-page' : ''
             }`}
@@ -6493,8 +6642,8 @@ export default function PusatLaporanPage() {
                 Belum ada catatan piket atau tugas kebersihan tercatat pada periode ini.
               </p>
             ) : (
-              <div className="rounded-xl overflow-hidden border border-slate-200 siap-table-card">
-                <table className="w-full text-[8.5pt] leading-tight border-collapse">
+              <div className="siap-table-card">
+                <table className="w-full text-[8.5pt] leading-tight">
                   <thead>
                     <tr className="bg-slate-100 text-slate-700 text-left">
                       <th className="px-2 py-1.5 border border-slate-200">Tanggal</th>
@@ -6529,6 +6678,7 @@ export default function PusatLaporanPage() {
           (scope === 'gabungan' && extraSelectedDivisions.includes('koperasi'))) && (
           <section
             data-siap-page-start={hasBeforeXii ? 'true' : undefined}
+            data-siap-toc-target="bab-koperasi"
             className={`bg-white border border-slate-200 rounded-xl overflow-hidden p-5 sm:p-6 space-y-4 print:border-slate-300 ${
               hasBeforeXii ? 'print:break-before-page' : ''
             }`}
@@ -6644,8 +6794,8 @@ export default function PusatLaporanPage() {
                 Belum ada transaksi koperasi tercatat pada periode ini.
               </p>
             ) : (
-              <div className="rounded-xl overflow-hidden border border-slate-200 siap-table-card">
-                <table className="w-full text-[8.5pt] leading-tight border-collapse">
+              <div className="siap-table-card">
+                <table className="w-full text-[8.5pt] leading-tight">
                   <thead>
                     <tr className="bg-slate-100 text-slate-700 text-left">
                       <th className="px-2 py-1.5 border border-slate-200">Tanggal</th>
@@ -6685,6 +6835,7 @@ export default function PusatLaporanPage() {
           (scope === 'gabungan' && extraSelectedDivisions.includes('psb'))) && (
           <section
             data-siap-page-start={hasBeforeXiii ? 'true' : undefined}
+            data-siap-toc-target="bab-psb"
             className={`bg-white border border-slate-200 rounded-xl overflow-hidden p-5 sm:p-6 space-y-3 print:border-slate-300 ${
               hasBeforeXiii ? 'print:break-before-page' : ''
             }`}
@@ -6830,8 +6981,8 @@ export default function PusatLaporanPage() {
                 Belum ada pendaftaran santri baru tercatat pada periode ini.
               </p>
             ) : (
-              <div className="rounded-xl overflow-hidden border border-slate-200 siap-table-card">
-                <table className="w-full text-[8.5pt] leading-tight border-collapse" data-siap-compact-table="true">
+              <div className="siap-table-card">
+                <table className="w-full text-[8.5pt] leading-tight" data-siap-compact-table="true">
                   <thead>
                     <tr className="bg-slate-100 text-slate-700 text-left">
                       <th className="px-2 py-1.5 border border-slate-200">Tanggal</th>
@@ -6883,6 +7034,12 @@ export default function PusatLaporanPage() {
     <div className="max-w-7xl mx-auto space-y-5 print:max-w-none print:space-y-0">
       {/* Aturan Cetak A4 untuk PDF Bersih */}
       <style jsx global>{`
+        @import url('https://fonts.googleapis.com/css2?family=Amiri:wght@700&display=swap');
+
+        .siap-arabic-kop {
+          font-family: 'Amiri', 'Traditional Arabic', 'Scheherazade New', 'Times New Roman', serif !important;
+        }
+
         [data-siap-hidden-personalia="true"],
         [data-siap-hidden-cover="true"],
         [data-siap-hidden-kop="true"],
@@ -7101,25 +7258,133 @@ export default function PusatLaporanPage() {
         .siap-table-card,
         #pusat-laporan-dokumen [data-siap-table-wrap="true"],
         [data-siap-laporan-doc="true"] [data-siap-table-wrap="true"] {
-          border-radius: 0.75rem !important;
-          overflow: hidden !important;
-          border: 1px solid #e2e8f0 !important;
+          border: 0 !important;
+          border-radius: 0 !important;
+          overflow: visible !important;
+          background: transparent !important;
+          padding: 0 !important;
         }
         .siap-table-card > table,
-        #pusat-laporan-dokumen [data-siap-table-wrap="true"] > table,
-        [data-siap-laporan-doc="true"] [data-siap-table-wrap="true"] > table {
-          border-collapse: collapse !important;
-          width: 100% !important;
-          margin: 0 !important;
-          border-style: hidden !important;
-        }
-        #pusat-laporan-dokumen table[data-siap-table-styled="true"]:not([data-siap-table-wrap="true"] > table),
-        [data-siap-laporan-doc="true"] table[data-siap-table-styled="true"]:not([data-siap-table-wrap="true"] > table) {
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table),
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table),
+        [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) {
           border-collapse: separate !important;
           border-spacing: 0 !important;
-          border: 1px solid #e2e8f0 !important;
-          border-radius: 0.75rem !important;
+          width: 100% !important;
+          margin: 0 !important;
+          border: 1px solid #000000 !important;
+          border-radius: 0.625rem !important;
+          overflow: visible !important;
+          box-sizing: border-box !important;
+        }
+        .siap-table-card > table th,
+        .siap-table-card > table td,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) th,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) td,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) th,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) td,
+        [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) th,
+        [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) td {
+          border: 0 !important;
+          border-right: 1px solid #000000 !important;
+          border-bottom: 1px solid #000000 !important;
+        }
+        .siap-table-card > table th:last-child,
+        .siap-table-card > table td:last-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) th:last-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) td:last-child,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) th:last-child,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) td:last-child,
+        [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) th:last-child,
+        [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) td:last-child {
+          border-right: 0 !important;
+        }
+        .siap-table-card > table > tbody:last-child > tr:last-child > td,
+        .siap-table-card > table > tbody:last-child > tr:last-child > th,
+        .siap-table-card > table > tfoot:last-child > tr:last-child > td,
+        .siap-table-card > table > tfoot:last-child > tr:last-child > th,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tbody:last-child > tr:last-child > td,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tbody:last-child > tr:last-child > th,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tfoot:last-child > tr:last-child > td,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tfoot:last-child > tr:last-child > th,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tbody:last-child > tr:last-child > td,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tbody:last-child > tr:last-child > th,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tfoot:last-child > tr:last-child > td,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tfoot:last-child > tr:last-child > th,
+        [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) > tbody:last-child > tr:last-child > td,
+        [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) > tbody:last-child > tr:last-child > th {
+          border-bottom: 0 !important;
+        }
+        .siap-table-card > table > thead:first-of-type > tr:first-child > th:first-child,
+        .siap-table-card > table > thead:first-of-type > tr:first-child > td:first-child,
+        .siap-table-card > table > tbody:first-child > tr:first-child > td:first-child,
+        .siap-table-card > table > colgroup + tbody > tr:first-child > td:first-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > thead:first-of-type > tr:first-child > th:first-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > thead:first-of-type > tr:first-child > td:first-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tbody:first-child > tr:first-child > td:first-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > colgroup + tbody > tr:first-child > td:first-child,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > thead:first-of-type > tr:first-child > th:first-child,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tbody:first-child > tr:first-child > td:first-child,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > colgroup + tbody > tr:first-child > td:first-child,
+        [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) > thead:first-of-type > tr:first-child > th:first-child {
+          border-top-left-radius: 0.5625rem !important;
+        }
+        .siap-table-card > table > thead:first-of-type > tr:first-child > th:last-child,
+        .siap-table-card > table > thead:first-of-type > tr:first-child > td:last-child,
+        .siap-table-card > table > tbody:first-child > tr:first-child > td:last-child,
+        .siap-table-card > table > colgroup + tbody > tr:first-child > td:last-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > thead:first-of-type > tr:first-child > th:last-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > thead:first-of-type > tr:first-child > td:last-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tbody:first-child > tr:first-child > td:last-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > colgroup + tbody > tr:first-child > td:last-child,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > thead:first-of-type > tr:first-child > th:last-child,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tbody:first-child > tr:first-child > td:last-child,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > colgroup + tbody > tr:first-child > td:last-child,
+        [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) > thead:first-of-type > tr:first-child > th:last-child {
+          border-top-right-radius: 0.5625rem !important;
+        }
+        .siap-table-card > table > tbody:last-child > tr:last-child > td:first-child,
+        .siap-table-card > table > tfoot:last-child > tr:last-child > td:first-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tbody:last-child > tr:last-child > td:first-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tfoot:last-child > tr:last-child > td:first-child,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tbody:last-child > tr:last-child > td:first-child,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tfoot:last-child > tr:last-child > td:first-child,
+        [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) > tbody:last-child > tr:last-child > td:first-child {
+          border-bottom-left-radius: 0.5625rem !important;
+        }
+        .siap-table-card > table > tbody:last-child > tr:last-child > td:last-child,
+        .siap-table-card > table > tfoot:last-child > tr:last-child > td:last-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tbody:last-child > tr:last-child > td:last-child,
+        #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tfoot:last-child > tr:last-child > td:last-child,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tbody:last-child > tr:last-child > td:last-child,
+        [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table) > tfoot:last-child > tr:last-child > td:last-child,
+        [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) > tbody:last-child > tr:last-child > td:last-child {
+          border-bottom-right-radius: 0.5625rem !important;
+        }
+        [data-siap-personalia-div-card="true"] {
+          border: 1px solid #000000 !important;
+          border-radius: 0.625rem !important;
           overflow: hidden !important;
+        }
+        [data-siap-personalia-div-card="true"] > div:first-child {
+          border-bottom: 1px solid #000000 !important;
+        }
+        [data-siap-personalia-div-card="true"] table {
+          border-collapse: separate !important;
+          border-spacing: 0 !important;
+          width: 100% !important;
+          border: 0 !important;
+        }
+        [data-siap-personalia-div-card="true"] table td {
+          border: 0 !important;
+          border-right: 1px solid #000000 !important;
+          border-bottom: 1px solid #000000 !important;
+        }
+        [data-siap-personalia-div-card="true"] table td:last-child {
+          border-right: 0 !important;
+        }
+        [data-siap-personalia-div-card="true"] table tr:last-child td {
+          border-bottom: 0 !important;
         }
         @media print {
           @page {
@@ -7181,21 +7446,24 @@ export default function PusatLaporanPage() {
             overflow: visible !important;
           }
           #pusat-laporan-dokumen [data-siap-card-styled="true"],
-          [data-siap-laporan-doc="true"] [data-siap-card-styled="true"],
-          .siap-table-card {
+          [data-siap-laporan-doc="true"] [data-siap-card-styled="true"] {
             border-radius: 0.75rem !important;
             border-color: #cbd5e1 !important;
           }
-          [data-siap-kamar-grid="true"] .siap-table-card {
-            overflow: hidden !important;
-          }
+          .siap-table-card,
           #pusat-laporan-dokumen [data-siap-table-wrap="true"],
-          [data-siap-laporan-doc="true"] [data-siap-table-wrap="true"],
-          #pusat-laporan-dokumen table[data-siap-table-styled="true"],
-          [data-siap-laporan-doc="true"] table[data-siap-table-styled="true"] {
+          [data-siap-laporan-doc="true"] [data-siap-table-wrap="true"] {
+            border: 0 !important;
+            border-radius: 0 !important;
             overflow: visible !important;
-            border-color: #cbd5e1 !important;
-            border-radius: 0.75rem !important;
+          }
+          .siap-table-card > table,
+          #pusat-laporan-dokumen table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table),
+          [data-siap-laporan-doc="true"] table:not([data-siap-print-shell="true"]):not([data-siap-personalia-div-card="true"] table),
+          [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) {
+            overflow: visible !important;
+            border: 1px solid #000000 !important;
+            border-radius: 0.625rem !important;
           }
           [data-siap-exec-section="true"] {
             break-inside: avoid !important;
@@ -7662,13 +7930,14 @@ export default function PusatLaporanPage() {
             {/* LEMBAR 1: STRUKTUR PERSONALIA PENGURUS AKTIF (DEWAN HARIAN + DIVISI A-J) */}
             <div
               data-siap-personalia-sheet="pengurus"
+              data-siap-toc-target="personalia"
               data-siap-page-start="true"
               className="break-before-page print:break-before-page pt-0.5 space-y-2"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-1">
                 <div>
                   <h4 className="text-[11pt] font-bold uppercase tracking-wider text-slate-900">
-                    A. Struktur Personalia Pengurus Aktif
+                    Struktur Personalia Pengurus Aktif
                   </h4>
                   <p className="text-[8.5pt] leading-tight text-slate-600">
                     Susunan Dewan Harian &amp; Divisi Kepengurusan Aktif
@@ -7743,7 +8012,8 @@ export default function PusatLaporanPage() {
                     .map((sec) => (
                       <div
                         key={sec.letter}
-                        className="border border-slate-200 rounded-xl overflow-hidden break-inside-avoid"
+                        data-siap-personalia-div-card="true"
+                        className="border border-black rounded-xl overflow-hidden break-inside-avoid"
                       >
                         <div className="bg-slate-100 px-2.5 py-1 border-b border-slate-200 flex items-center justify-between gap-2">
                           <span className="text-[8.5pt] font-bold text-slate-900 leading-tight">
@@ -7791,13 +8061,14 @@ export default function PusatLaporanPage() {
               return (
                 <div
                   data-siap-personalia-sheet="musyrif"
+                  data-siap-toc-target="musyrif"
                   data-siap-page-start="true"
                   className="break-before-page print:break-before-page pt-0.5 space-y-2.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-1.5">
                     <div>
                       <h4 className="text-[11pt] font-bold uppercase tracking-wider text-slate-900">
-                        B. Daftar Musyrif Kamar
+                        Daftar Musyrif Kamar
                       </h4>
                       <p className="text-[8.5pt] leading-tight text-slate-600">
                         Penanggung Jawab &amp; Pendamping Kamar Santri Aktif
@@ -7819,9 +8090,9 @@ export default function PusatLaporanPage() {
                         return (
                           <div
                             key={`musyrif-sheet-col-${colIdx}`}
-                            className="border border-slate-200 rounded-xl overflow-hidden bg-white"
+                            className="bg-white siap-table-card"
                           >
-                            <table className="w-full text-[8.5pt] leading-tight border-collapse">
+                            <table className="w-full text-[8.5pt] leading-tight">
                               <thead>
                                 <tr className="bg-slate-100 text-slate-700 text-left border-b border-slate-200">
                                   <th className="px-2 py-1.5 w-7 text-center font-bold">No</th>
@@ -7871,8 +8142,8 @@ export default function PusatLaporanPage() {
                   Belum ada agenda kegiatan pondok tercatat pada periode ini.
                 </p>
               ) : (
-                <div className="rounded-xl overflow-hidden border border-slate-200 siap-table-card">
-                  <table className="w-full table-fixed border-collapse text-[8.5pt] leading-tight">
+                <div className="siap-table-card">
+                  <table className="w-full table-fixed text-[8.5pt] leading-tight">
                     <colgroup>
                       <col className="w-[34px]" />
                       <col className="w-[16%]" />
@@ -8041,8 +8312,8 @@ export default function PusatLaporanPage() {
                 Seluruh santri aktif sudah melunasi Syahriyah berjalan sesuai tanggal masuk.
               </div>
             ) : (
-              <div className="rounded-xl overflow-hidden border border-slate-200 siap-table-card">
-                <table className="w-full text-[8.5pt] leading-tight border-collapse" data-siap-tunggakan-table="true">
+              <div className="siap-table-card">
+                <table className="w-full text-[8.5pt] leading-tight" data-siap-tunggakan-table="true">
                   <thead>
                     <tr className="bg-slate-100 text-slate-700 text-left">
                       <th className="px-2 py-1 border border-slate-200 w-9 text-center">No</th>
@@ -8091,8 +8362,8 @@ export default function PusatLaporanPage() {
                 Belum ada catatan perizinan pulang santri pada periode ini.
               </p>
             ) : (
-              <div className="rounded-xl overflow-hidden border border-slate-200 siap-table-card">
-                <table className="table-fixed w-full text-[8pt] leading-tight border-collapse" data-siap-izin-table="true">
+              <div className="siap-table-card">
+                <table className="table-fixed w-full text-[8pt] leading-tight" data-siap-izin-table="true">
                   <colgroup>
                     <col className="w-[34px]" />
                     <col className="w-[19%]" />
@@ -8176,8 +8447,8 @@ export default function PusatLaporanPage() {
                     Belum ada data petugas atau absensi dapur pada periode ini.
                   </p>
                 ) : (
-                  <div className="rounded-xl overflow-hidden border border-slate-200 siap-table-card">
-                    <table className="w-full text-[8.5pt] leading-tight border-collapse">
+                  <div className="siap-table-card">
+                    <table className="w-full text-[8.5pt] leading-tight">
                       <thead>
                         <tr className="bg-slate-100 text-slate-700 text-left">
                           <th className="px-2 py-1.5 border border-slate-200 w-9 text-center whitespace-nowrap">No</th>
@@ -8281,8 +8552,8 @@ export default function PusatLaporanPage() {
                     Belum ada mutasi Buku 1 Belanja Masak pada periode ini.
                   </p>
                 ) : (
-                  <div className="rounded-xl overflow-hidden border border-slate-200 siap-table-card">
-                    <table className="w-full text-[8.5pt] leading-tight border-collapse">
+                  <div className="siap-table-card">
+                    <table className="w-full text-[8.5pt] leading-tight">
                       <thead>
                         <tr className="bg-slate-100 text-slate-700 text-left">
                           <th className="px-2 py-1.5 border border-slate-200 whitespace-nowrap">Tanggal</th>
@@ -8365,8 +8636,8 @@ export default function PusatLaporanPage() {
                     Belum ada transaksi Buku 2 Usaha Jualan Malam pada periode ini.
                   </p>
                 ) : (
-                  <div className="rounded-xl overflow-hidden border border-slate-200 siap-table-card">
-                    <table className="w-full text-[8.5pt] leading-tight border-collapse">
+                  <div className="siap-table-card">
+                    <table className="w-full text-[8.5pt] leading-tight">
                       <thead>
                         <tr className="bg-slate-100 text-slate-700 text-left">
                           <th className="px-2 py-1.5 border border-slate-200 whitespace-nowrap">Tanggal</th>
@@ -8416,6 +8687,7 @@ export default function PusatLaporanPage() {
             <section
               data-siap-page-start="true"
               data-siap-approval="true"
+              data-siap-toc-target="penutup"
               className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 print:border-slate-300 break-inside-avoid print:break-before-page overflow-visible space-y-6"
             >
               <div className="text-center border-b border-slate-200 pb-3">
@@ -8640,7 +8912,10 @@ export default function PusatLaporanPage() {
                             className={`${pondokLogoUrl ? '' : 'hidden '}w-11 h-11 object-contain shrink-0`}
                           />
                           <div className="min-w-0 leading-tight">
-                            <p className="text-[10.5pt] font-bold text-slate-900 leading-tight">
+                            <p
+                              dir="rtl"
+                              className="siap-arabic-kop text-[12pt] font-bold text-slate-900 leading-[1.15]"
+                            >
                               معهد النور الأول الإسلامي
                             </p>
                             <p className="text-[11pt] font-extrabold tracking-wide text-slate-900 uppercase leading-tight">
@@ -8682,30 +8957,35 @@ export default function PusatLaporanPage() {
                                 DAFTAR ISI
                               </h2>
                             </div>
-                            <span className="text-[8.5pt] font-semibold text-slate-600 tabular-nums">
-                              {tocItems.length} Bagian Dokumen
+                            <span className="text-[8.5pt] font-bold uppercase tracking-wider text-slate-600">
+                              Halaman
                             </span>
                           </div>
 
-                          <div className="divide-y divide-slate-200/80 border-b border-slate-200">
+                          <div className="space-y-1.5 border-b border-slate-200 pb-3">
                             {tocItems.map((item, idx) => (
                               <div
-                                key={`${item.code}-${idx}`}
-                                className="py-2.5 flex items-baseline justify-between gap-4 text-[9.5pt]"
+                                key={`${item.tocKey}-${idx}`}
+                                className="py-1.5 flex items-baseline gap-2.5 text-[9.5pt]"
                               >
-                                <div className="flex items-baseline gap-3 min-w-0">
+                                {item.code ? (
                                   <span className="w-16 shrink-0 font-bold text-emerald-800 tabular-nums">
                                     {item.code}
                                   </span>
-                                  <span className="font-bold text-slate-900">
-                                    {item.title}
-                                  </span>
-                                </div>
-                                <div className="flex items-baseline gap-2 shrink-0 text-right">
-                                  <span className="text-[8.5pt] text-slate-600">
-                                    {item.subtitle}
-                                  </span>
-                                </div>
+                                ) : null}
+                                <span className="font-bold text-slate-900 shrink-0">
+                                  {item.title}
+                                </span>
+                                <span
+                                  aria-hidden="true"
+                                  className="flex-1 border-b border-dotted border-slate-500 mb-0.5 min-w-[20px]"
+                                />
+                                <span
+                                  data-siap-toc-page-num={item.tocKey}
+                                  className="font-bold text-slate-900 tabular-nums shrink-0 text-right min-w-[1.5rem]"
+                                >
+                                  -
+                                </span>
                               </div>
                             ))}
                           </div>
@@ -8747,6 +9027,7 @@ export default function PusatLaporanPage() {
                   <section
                     data-siap-page-start="true"
                     data-siap-approval="true"
+                    data-siap-toc-target="penutup"
                     className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 print:border-slate-300 break-inside-avoid print:break-before-page overflow-visible space-y-6"
                   >
                     <div className="text-center border-b border-slate-200 pb-3">
