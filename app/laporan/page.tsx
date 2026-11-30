@@ -121,6 +121,13 @@ interface RawPengurusPersonalia {
 
 interface PengaturanApprovalInfo {
   nama_pesantren: string;
+  nama_arab: string;
+  nama_yayasan: string;
+  slogan: string;
+  alamat_lengkap: string;
+  no_telepon: string;
+  email_resmi: string;
+  logo_url: string | null;
   kota_surat: string;
   tahun_ajaran_aktif: string;
   nama_pengasuh: string;
@@ -330,6 +337,135 @@ function parseCleanKeperluan(raw: string): string {
     }
   }
   return stripped || '-';
+}
+
+function getPesantrenInitials(nama: string): string {
+  const words = (nama || '')
+    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+    .split(/[\s-]+/)
+    .map((w) => w.trim())
+    .filter(Boolean);
+  const skipWords = new Set(['pondok', 'pesantren', 'pp', 'asrama', 'yayasan', 'lembaga']);
+  const meaningful = words.filter((w) => !skipWords.has(w.toLowerCase()));
+  const pool = meaningful.length > 0 ? meaningful : words;
+  if (pool.length === 0) return 'PP';
+  if (pool.length === 1) return pool[0].slice(0, 2).toUpperCase();
+  return `${pool[0].charAt(0)}${pool[1].charAt(0)}`.toUpperCase();
+}
+
+function formatCleanTindakanPoskestren(raw: string): string {
+  const txt = (raw || '').trim();
+  if (!txt || txt === '-') return '-';
+
+  const isPlaceholder = (val: string): boolean => {
+    const t = val.trim();
+    const low = t.toLowerCase();
+    return (
+      !t ||
+      t === '-' ||
+      t === '.' ||
+      t === '..' ||
+      t === '...' ||
+      t === '…' ||
+      low === 'null' ||
+      low === 'undefined' ||
+      low === 'none' ||
+      low === 'tidak ada'
+    );
+  };
+
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  const pushClean = (val: string) => {
+    const cleaned = val.replace(/\s+/g, ' ').trim();
+    if (isPlaceholder(cleaned)) return;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    parts.push(cleaned);
+  };
+
+  const extractFromObj = (obj: Record<string, unknown>) => {
+    const priorityKeys = [
+      'tindakan',
+      't',
+      'tn',
+      'penanganan',
+      'action',
+      'obat',
+      'o',
+      'ob',
+      'terapi',
+      'resep',
+      'r',
+      'rj',
+      'rujukan',
+      'fasilitas',
+      'f',
+      'lk',
+      'lokasi',
+      'catatan',
+      'cr',
+      'keterangan',
+    ];
+    for (const k of priorityKeys) {
+      const val = obj[k];
+      if (typeof val === 'string') {
+        pushClean(val);
+      } else if (Array.isArray(val)) {
+        const items = val
+          .map((item) => {
+            if (typeof item === 'string') return item.trim();
+            if (item && typeof item === 'object') {
+              const rec = item as Record<string, unknown>;
+              const nm = String(rec.nama || rec.obat || rec.label || rec.name || '').trim();
+              const qty = Number(rec.qty || rec.jumlah || 0);
+              if (!nm) return '';
+              return qty > 0 ? `${nm} (${qty})` : nm;
+            }
+            return '';
+          })
+          .filter((s) => !isPlaceholder(s));
+        if (items.length > 0) pushClean(items.join(', '));
+      }
+    }
+  };
+
+  let remainder = txt;
+  const metaMatch = remainder.match(/\[KESEHATAN_META:(\{[\s\S]*?\})\]/i);
+  if (metaMatch && metaMatch[1]) {
+    try {
+      const parsed = JSON.parse(metaMatch[1]) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        extractFromObj(parsed as Record<string, unknown>);
+      }
+      remainder = remainder.replace(metaMatch[0], ' ').trim();
+    } catch {
+      // ignore invalid meta JSON
+    }
+  }
+
+  const rawJsonMatch = remainder.match(/\{[\s\S]*\}/);
+  if (rawJsonMatch) {
+    try {
+      const parsed = JSON.parse(rawJsonMatch[0]) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        extractFromObj(parsed as Record<string, unknown>);
+        remainder = remainder.replace(rawJsonMatch[0], ' ').trim();
+      }
+    } catch {
+      // ignore invalid raw JSON
+    }
+  }
+
+  if (remainder) {
+    const cleanRem = remainder.replace(/\[KESEHATAN_META:[\s\S]*?(?:\]|$)/gi, '').trim();
+    if (!isPlaceholder(cleanRem)) {
+      pushClean(cleanRem);
+    }
+  }
+
+  return parts.length > 0 ? parts.join(' · ') : '-';
 }
 
 function formatPsbStatusLabel(raw: string): string {
@@ -715,7 +851,14 @@ export default function PusatLaporanPage() {
   const [pengurusRows, setPengurusRows] = useState<RawPengurusPersonalia[]>([]);
   const [kamarOrder, setKamarOrder] = useState<string[]>(DEFAULT_KAMAR_ORDER);
   const [pengaturanApproval, setPengaturanApproval] = useState<PengaturanApprovalInfo>({
-    nama_pesantren: 'Pondok Pesantren An-Nur 1 Bululawang',
+    nama_pesantren: 'PONDOK PESANTREN AN-NUR 1',
+    nama_arab: 'معهد النور الأول الإسلامي',
+    nama_yayasan: '',
+    slogan: '',
+    alamat_lengkap: '',
+    no_telepon: '',
+    email_resmi: '',
+    logo_url: null,
     kota_surat: 'Bululawang, Malang',
     tahun_ajaran_aktif: '',
     nama_pengasuh: 'Dr. KH. A. Fahrur Rozi',
@@ -1045,17 +1188,83 @@ export default function PusatLaporanPage() {
           }
           return null;
         };
+        const pickText = (...vals: Array<unknown>): string => {
+          for (const v of vals) {
+            if (typeof v === 'string' && v.trim()) return v.trim();
+          }
+          return '';
+        };
+        const logoCandidate = pickUrl(
+          settingRow.logo_url,
+          settingRow.logo_pondok_url,
+          settingRow.url_logo,
+          rawPengaturan?.logo_url,
+          rawPengaturan?.logo_pondok_url,
+          rawPengaturan?.url_logo
+        );
         setPengaturanApproval((prev) => ({
-          nama_pesantren: String(settingRow.nama_pesantren || rawPengaturan?.nama_pesantren || prev.nama_pesantren),
-          kota_surat: String(settingRow.kota_surat || rawPengaturan?.kota_surat || prev.kota_surat),
-          tahun_ajaran_aktif: String(
-            settingRow.tahun_ajaran_aktif || rawPengaturan?.tahun_ajaran_aktif || prev.tahun_ajaran_aktif
-          ),
-          nama_pengasuh: String(settingRow.nama_pengasuh || rawPengaturan?.nama_pengasuh || prev.nama_pengasuh),
-          nama_kepala_pondok: String(
-            settingRow.nama_kepala_pondok || rawPengaturan?.nama_kepala_pondok || prev.nama_kepala_pondok
-          ),
-          nama_sekretaris: String(settingRow.nama_sekretaris || rawPengaturan?.nama_sekretaris || prev.nama_sekretaris),
+          nama_pesantren:
+            pickText(settingRow.nama_pesantren, rawPengaturan?.nama_pesantren) ||
+            prev.nama_pesantren,
+          nama_arab:
+            pickText(
+              settingRow.nama_arab,
+              settingRow.nama_pesantren_arab,
+              settingRow.arabic_name,
+              rawPengaturan?.nama_arab,
+              rawPengaturan?.nama_pesantren_arab,
+              rawPengaturan?.arabic_name
+            ) || prev.nama_arab,
+          nama_yayasan:
+            pickText(settingRow.nama_yayasan, rawPengaturan?.nama_yayasan) ||
+            prev.nama_yayasan,
+          slogan:
+            pickText(
+              settingRow.slogan,
+              settingRow.motto,
+              rawPengaturan?.slogan,
+              rawPengaturan?.motto
+            ) || prev.slogan,
+          alamat_lengkap:
+            pickText(
+              settingRow.alamat_lengkap,
+              settingRow.alamat,
+              rawPengaturan?.alamat_lengkap,
+              rawPengaturan?.alamat
+            ) || prev.alamat_lengkap,
+          no_telepon:
+            pickText(
+              settingRow.no_telepon,
+              settingRow.telepon,
+              settingRow.no_hp,
+              settingRow.no_wa,
+              rawPengaturan?.no_telepon,
+              rawPengaturan?.telepon,
+              rawPengaturan?.no_hp,
+              rawPengaturan?.no_wa
+            ) || prev.no_telepon,
+          email_resmi:
+            pickText(
+              settingRow.email_resmi,
+              settingRow.email,
+              rawPengaturan?.email_resmi,
+              rawPengaturan?.email
+            ) || prev.email_resmi,
+          logo_url: logoCandidate || prev.logo_url,
+          kota_surat:
+            pickText(settingRow.kota_surat, rawPengaturan?.kota_surat) || prev.kota_surat,
+          tahun_ajaran_aktif:
+            pickText(settingRow.tahun_ajaran_aktif, rawPengaturan?.tahun_ajaran_aktif) ||
+            prev.tahun_ajaran_aktif,
+          nama_pengasuh:
+            pickText(settingRow.nama_pengasuh, rawPengaturan?.nama_pengasuh) ||
+            prev.nama_pengasuh,
+          nama_kepala_pondok:
+            pickText(settingRow.nama_kepala_pondok, rawPengaturan?.nama_kepala_pondok) ||
+            prev.nama_kepala_pondok,
+          nama_sekretaris:
+            pickText(settingRow.nama_sekretaris, rawPengaturan?.nama_sekretaris) ||
+            prev.nama_sekretaris,
           ttd_pengasuh_url: pickUrl(
             settingRow.ttd_pengasuh_url,
             settingRow.ttd_pengasuh,
@@ -1083,14 +1292,6 @@ export default function PusatLaporanPage() {
             rawPengaturan?.url_stempel
           ),
         }));
-        const logoCandidate = pickUrl(
-          settingRow.logo_url,
-          settingRow.logo_pondok_url,
-          settingRow.url_logo,
-          rawPengaturan?.logo_url,
-          rawPengaturan?.logo_pondok_url,
-          rawPengaturan?.url_logo
-        );
         if (logoCandidate) {
           setPondokLogoUrl(logoCandidate);
         }
@@ -2758,6 +2959,51 @@ export default function PusatLaporanPage() {
     }).length;
   }, [pengurusRows, pengaturanApproval.tahun_ajaran_aktif, todayStr]);
 
+  const pengaturan = useMemo(() => {
+    const bundlePeng = (bundle?.pengaturan || {}) as unknown as Record<string, unknown>;
+    const pickStr = (...vals: Array<unknown>): string => {
+      for (const v of vals) {
+        if (typeof v === 'string' && v.trim()) return v.trim();
+      }
+      return '';
+    };
+    return {
+      nama_pesantren:
+        pickStr(pengaturanApproval.nama_pesantren, bundlePeng.nama_pesantren) ||
+        'PONDOK PESANTREN AN-NUR 1',
+      nama_arab:
+        pickStr(
+          pengaturanApproval.nama_arab,
+          bundlePeng.nama_arab,
+          bundlePeng.nama_pesantren_arab,
+          bundlePeng.arabic_name
+        ) || 'معهد النور الأول الإسلامي',
+      nama_yayasan: pickStr(pengaturanApproval.nama_yayasan, bundlePeng.nama_yayasan),
+      slogan: pickStr(pengaturanApproval.slogan, bundlePeng.slogan, bundlePeng.motto),
+      alamat_lengkap: pickStr(
+        pengaturanApproval.alamat_lengkap,
+        bundlePeng.alamat_lengkap,
+        bundlePeng.alamat
+      ),
+      no_telepon: pickStr(
+        pengaturanApproval.no_telepon,
+        bundlePeng.no_telepon,
+        bundlePeng.telepon
+      ),
+      email_resmi: pickStr(
+        pengaturanApproval.email_resmi,
+        bundlePeng.email_resmi,
+        bundlePeng.email
+      ),
+      logo_url: pickStr(
+        pengaturanApproval.logo_url,
+        pondokLogoUrl,
+        bundlePeng.logo_url
+      ),
+      kota_surat: pickStr(pengaturanApproval.kota_surat, bundlePeng.kota_surat),
+    };
+  }, [pengaturanApproval, bundle, pondokLogoUrl]);
+
   const coverMeta = useMemo(() => {
     const scopeDiv = ALL_DIVISIONS.find((d) => d.key === scope);
     const mainTitle =
@@ -2775,7 +3021,7 @@ export default function PusatLaporanPage() {
     const yearSource = activeRange.end || activeRange.start || todayStr || '2026';
     const yearMatch = yearSource.match(/\b(20\d{2})\b/);
     return {
-      eyebrow: 'PONDOK PESANTREN AN-NUR 1 • PUTRA INDUK',
+      eyebrow: (pengaturan.nama_pesantren || 'PONDOK PESANTREN AN-NUR 1').toUpperCase(),
       mainTitle,
       subTitle,
       periodLabel: periodWindow?.label || bundle?.window.label || '-',
@@ -2784,7 +3030,7 @@ export default function PusatLaporanPage() {
       yearText: yearMatch ? yearMatch[1] : '2026',
       shortLabel: periodWindow?.shortLabel || bundle?.window.shortLabel || '',
     };
-  }, [scope, mode, activeRange.end, activeRange.start, todayStr, periodWindow, bundle]);
+  }, [scope, mode, activeRange.end, activeRange.start, todayStr, periodWindow, bundle, pengaturan.nama_pesantren]);
 
   const tocItems = useMemo(() => {
     const BAB_TOC_LIST: Array<{
@@ -3831,7 +4077,7 @@ export default function PusatLaporanPage() {
       }
     );
     const liveLogoSrc =
-      origLogoImg?.getAttribute('src') || bundle?.pengaturan?.logo_url || '';
+      origLogoImg?.getAttribute('src') || pengaturan.logo_url || bundle?.pengaturan?.logo_url || '';
     if (liveLogoSrc) {
       Promise.resolve().then(() => {
         setPondokLogoUrl((prev) => prev || liveLogoSrc);
@@ -3839,6 +4085,9 @@ export default function PusatLaporanPage() {
       document.querySelectorAll<HTMLImageElement>('[data-siap-live-logo="true"]').forEach((imgEl) => {
         imgEl.setAttribute('src', liveLogoSrc);
         imgEl.classList.remove('hidden');
+      });
+      document.querySelectorAll<HTMLElement>('[data-siap-logo-fallback="true"]').forEach((badgeEl) => {
+        badgeEl.classList.add('hidden');
       });
     }
 
@@ -3869,6 +4118,7 @@ export default function PusatLaporanPage() {
         coverEl.setAttribute('data-siap-hidden-cover', 'true');
       });
 
+    const activePesantrenNameLower = (pengaturan.nama_pesantren || '').trim().toLowerCase();
     const origKopCandidates = Array.from(
       searchContainer.querySelectorAll<HTMLElement>('section, div, header')
     ).filter((el) => {
@@ -3883,12 +4133,20 @@ export default function PusatLaporanPage() {
       ) {
         return false;
       }
-      const hasKopImg = Boolean(el.querySelector('img[alt*="Kop Surat" i]'));
+      const hasKopImg = Boolean(
+        el.querySelector('img[alt*="Kop Surat" i], img[alt="Logo Pesantren"]')
+      );
+      const matchesActiveName = Boolean(
+        activePesantrenNameLower &&
+          txt.toLowerCase().includes(activePesantrenNameLower) &&
+          /(?:Telp|Email|Jl\.|Malang|Bululawang|DOKUMEN|معهد)/i.test(txt)
+      );
       return (
         hasKopImg ||
+        matchesActiveName ||
         /DOKUMEN\s+LAPORAN\s+RESMI/i.test(txt) ||
-        ((/معهد النور|PONDOK\s+PESANTREN\s+AN-NUR\s+1/i.test(txt)) &&
-          /(?:0341|805610|Diponegoro|Bululawang)/i.test(txt))
+        ((/معهد النور|PONDOK\s+PESANTREN\s+AN-NUR\s+1|AL-BURHANY|AZ-ZUBAIDAH/i.test(txt)) &&
+          /(?:Telp|0341|805610|Diponegoro|Bululawang|Malang)/i.test(txt))
       );
     });
     origKopCandidates
@@ -5431,7 +5689,7 @@ export default function PusatLaporanPage() {
                 }
               } else {
                 const tdNo = document.createElement('td');
-                tdNo.className = 'px-2 py-1 border border-slate-200 text-center font-mono tabular-nums text-slate-600 w-9';
+                tdNo.className = 'px-2 py-1 border border-slate-200 text-center font-sans tabular-nums text-slate-600 w-9';
                 tdNo.textContent = rowNum;
                 rowClone.insertBefore(tdNo, rowClone.firstChild);
               }
@@ -5861,7 +6119,7 @@ export default function PusatLaporanPage() {
                 const lineDiv = document.createElement('div');
                 lineDiv.className = 'text-slate-800 break-words';
                 const numSpan = document.createElement('span');
-                numSpan.className = 'font-mono text-slate-500 mr-1';
+                numSpan.className = 'font-sans tabular-nums text-slate-500 mr-1';
                 numSpan.textContent = `${eIdx + 1}.`;
                 const txtSpan = document.createElement('span');
                 txtSpan.className = 'font-semibold';
@@ -5948,6 +6206,34 @@ export default function PusatLaporanPage() {
         });
         div4El.appendChild(izinClone);
       }
+    }
+
+    // 2b-bis. Bab VII (Kesehatan & Poskestren): Bersihkan string JSON mentah pada kolom Tindakan
+    if (div7El) {
+      div7El.querySelectorAll('table').forEach((tbl) => {
+        const heads = Array.from(tbl.querySelectorAll('thead th, thead td')).map((h) =>
+          (h.textContent || '').trim().toLowerCase()
+        );
+        const tindakanColIdx = heads.findIndex((h) => h.includes('tindakan'));
+        tbl.querySelectorAll<HTMLElement>('tbody tr').forEach((tr) => {
+          const cells = Array.from(tr.children) as HTMLElement[];
+          const targetCells =
+            tindakanColIdx >= 0 && cells[tindakanColIdx] ? [cells[tindakanColIdx]] : cells;
+          targetCells.forEach((cell) => {
+            const rawTxt = (cell.textContent || '').trim();
+            if (!rawTxt) return;
+            if (rawTxt.includes('{') || /\[KESEHATAN_META:/i.test(rawTxt)) {
+              const cleaned = formatCleanTindakanPoskestren(rawTxt);
+              if (cleaned !== rawTxt) {
+                if (!cell.hasAttribute('data-siap-orig-text')) {
+                  cell.setAttribute('data-siap-orig-text', cell.textContent || '');
+                }
+                cell.textContent = cleaned;
+              }
+            }
+          });
+        });
+      });
     }
 
     // 2c. Bab VIII (Dapur Umum & Konsumsi Santri): Pastikan kolom Menu Ringkas tampil sebagai teks biasa & suntikkan 3 Rekap Operasional Dapur
@@ -6472,6 +6758,8 @@ export default function PusatLaporanPage() {
     showNotaLampiran,
     useDigitalSignature,
     pengaturanApproval,
+    pengaturan.logo_url,
+    pengaturan.nama_pesantren,
     todayStr,
     mobilePreviewOpen,
     strukturPersonalia,
@@ -6655,7 +6943,7 @@ export default function PusatLaporanPage() {
                   <tbody>
                     {extraReports.kebersihan.detail.map((row, i) => (
                       <tr key={i}>
-                        <td className="px-2 py-1.5 border border-slate-200 font-mono tabular-nums whitespace-nowrap">
+                        <td className="px-2 py-1.5 border border-slate-200 font-sans tabular-nums whitespace-nowrap">
                           {row.tanggal}
                         </td>
                         <td className="px-2 py-1.5 border border-slate-200 font-semibold text-slate-800">
@@ -6807,7 +7095,7 @@ export default function PusatLaporanPage() {
                   <tbody>
                     {extraReports.koperasi.detail.map((row, i) => (
                       <tr key={i}>
-                        <td className="px-2 py-1.5 border border-slate-200 font-mono tabular-nums whitespace-nowrap">
+                        <td className="px-2 py-1.5 border border-slate-200 font-sans tabular-nums whitespace-nowrap">
                           {row.tanggal}
                         </td>
                         <td className="px-2 py-1.5 border border-slate-200 font-semibold text-slate-800">
@@ -6815,7 +7103,7 @@ export default function PusatLaporanPage() {
                         </td>
                         <td className="px-2 py-1.5 border border-slate-200 text-slate-700">{row.jenis}</td>
                         <td
-                          className={`px-2 py-1.5 border border-slate-200 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
+                          className={`px-2 py-1.5 border border-slate-200 text-right font-sans font-bold tabular-nums whitespace-nowrap ${
                             row.isKeluar ? 'text-rose-700' : 'text-emerald-800'
                           }`}
                         >
@@ -6995,10 +7283,10 @@ export default function PusatLaporanPage() {
                   <tbody>
                     {extraReports.psb.detail.map((row, i) => (
                       <tr key={i}>
-                        <td className="px-2 py-1.5 border border-slate-200 font-mono tabular-nums whitespace-nowrap">
+                        <td className="px-2 py-1.5 border border-slate-200 font-sans tabular-nums whitespace-nowrap">
                           {row.tanggal}
                         </td>
-                        <td className="px-2 py-1.5 border border-slate-200 font-mono font-semibold text-slate-700 whitespace-nowrap">
+                        <td className="px-2 py-1.5 border border-slate-200 font-sans font-semibold tabular-nums text-slate-700 whitespace-nowrap">
                           {row.noReg}
                         </td>
                         <td className="px-2 py-1.5 border border-slate-200 font-semibold text-slate-900">
@@ -7037,7 +7325,18 @@ export default function PusatLaporanPage() {
         @import url('https://fonts.googleapis.com/css2?family=Amiri:wght@700&display=swap');
 
         .siap-arabic-kop {
-          font-family: 'Amiri', 'Traditional Arabic', 'Scheherazade New', 'Times New Roman', serif !important;
+          font-family: 'Amiri', 'Traditional Arabic', 'Scheherazade New', serif !important;
+          text-align: left !important;
+          unicode-bidi: plaintext;
+        }
+
+        #pusat-laporan-dokumen .font-mono,
+        [data-siap-laporan-doc="true"] .font-mono,
+        [data-siap-personalia-clone="true"] .font-mono,
+        [data-siap-toc-page="true"] .font-mono,
+        [data-siap-cover-page="true"] .font-mono {
+          font-family: var(--siap-font), var(--font-jakarta), system-ui, -apple-system, sans-serif !important;
+          font-variant-numeric: tabular-nums !important;
         }
 
         [data-siap-hidden-personalia="true"],
@@ -7181,9 +7480,9 @@ export default function PusatLaporanPage() {
         [data-siap-laporan-doc="true"] table td {
           padding: 5px 7px !important;
         }
-        #pusat-laporan-dokumen [data-siap-personalia-clone="true"] table,
-        #pusat-laporan-dokumen [data-siap-personalia-clone="true"] table th,
-        #pusat-laporan-dokumen [data-siap-personalia-clone="true"] table td {
+        #pusat-laporan-dokumen [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table),
+        #pusat-laporan-dokumen [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) th,
+        #pusat-laporan-dokumen [data-siap-personalia-clone="true"] table:not([data-siap-personalia-div-card="true"] table) td {
           font-size: 8pt !important;
           line-height: 1.2 !important;
           padding: 2px 5px !important;
@@ -7365,23 +7664,40 @@ export default function PusatLaporanPage() {
           border: 1px solid #000000 !important;
           border-radius: 0.625rem !important;
           overflow: hidden !important;
+          display: flex !important;
+          flex-direction: column !important;
         }
         [data-siap-personalia-div-card="true"] > div:first-child {
           border-bottom: 1px solid #000000 !important;
         }
         [data-siap-personalia-div-card="true"] table {
-          border-collapse: separate !important;
+          table-layout: fixed !important;
+          border-collapse: collapse !important;
           border-spacing: 0 !important;
           width: 100% !important;
+          height: 100% !important;
           border: 0 !important;
         }
         [data-siap-personalia-div-card="true"] table td {
-          border: 0 !important;
-          border-right: 1px solid #000000 !important;
+          font-size: 8pt !important;
+          line-height: 1.2 !important;
+          border-top: 0 !important;
           border-bottom: 1px solid #000000 !important;
         }
-        [data-siap-personalia-div-card="true"] table td:last-child {
+        [data-siap-personalia-div-card="true"] table td:first-child {
+          border-left: 0 !important;
+          border-right: 1px solid #000000 !important;
+          padding: 2px 2px !important;
+        }
+        [data-siap-personalia-div-card="true"] table td:nth-child(2) {
+          border-left: 0 !important;
           border-right: 0 !important;
+          padding: 2px 8px !important;
+        }
+        [data-siap-personalia-div-card="true"] table td:last-child {
+          border-left: 1px solid #000000 !important;
+          border-right: 0 !important;
+          padding: 2px 6px !important;
         }
         [data-siap-personalia-div-card="true"] table tr:last-child td {
           border-bottom: 0 !important;
@@ -8028,17 +8344,22 @@ export default function PusatLaporanPage() {
                             Belum ada personel ditugaskan
                           </p>
                         ) : (
-                          <table className="w-full text-[8pt] leading-tight border-collapse" data-siap-compact-table="true">
+                          <table className="table-fixed w-full text-[8pt] leading-tight border-collapse flex-1" data-siap-compact-table="true">
+                            <colgroup>
+                              <col className="w-[24px]" />
+                              <col className="w-auto" />
+                              <col className="w-[96px]" />
+                            </colgroup>
                             <tbody>
                               {sec.members.map((m, idx) => (
-                                <tr key={`${sec.letter}-${idx}`} className="border-t first:border-t-0 border-slate-100">
-                                  <td className="px-2 py-0.5 w-5 text-slate-500 font-mono tabular-nums align-top">
+                                <tr key={`${sec.letter}-${idx}`} className="border-t first:border-t-0 border-slate-200">
+                                  <td className="w-[24px] py-0.5 text-center border-r border-slate-200 text-slate-500 font-sans tabular-nums align-middle">
                                     {idx + 1}.
                                   </td>
-                                  <td className="px-1.5 py-0.5 font-semibold text-slate-900 align-top">
+                                  <td className="w-auto px-2 py-0.5 text-left font-semibold text-slate-900 align-middle break-words">
                                     {m.nama}
                                   </td>
-                                  <td className="px-2 py-0.5 text-right text-slate-600 whitespace-nowrap align-top">
+                                  <td className="w-[96px] border-l border-slate-200 px-1.5 py-0.5 text-center whitespace-nowrap text-slate-600 align-middle">
                                     {m.peran}
                                   </td>
                                 </tr>
@@ -8103,7 +8424,7 @@ export default function PusatLaporanPage() {
                               <tbody className="divide-y divide-slate-100">
                                 {half.map((m, idx) => (
                                   <tr key={`musyrif-row-${offset + idx}`} data-siap-musyrif-item="true">
-                                    <td className="px-2 py-1.5 text-center font-mono tabular-nums text-slate-500 align-top">
+                                    <td className="px-2 py-1.5 text-center font-sans tabular-nums text-slate-500 align-top">
                                       {offset + idx + 1}
                                     </td>
                                     <td className="px-2 py-1.5 font-semibold text-slate-900 align-top">
@@ -8177,11 +8498,11 @@ export default function PusatLaporanPage() {
                     <tbody>
                       {kegiatanTableRows.map((row, idx) => (
                         <tr key={row.id} className="break-inside-avoid">
-                          <td className="px-2 py-1.5 border border-slate-200 text-center font-mono tabular-nums whitespace-nowrap align-top">
+                          <td className="px-2 py-1.5 border border-slate-200 text-center font-sans tabular-nums whitespace-nowrap align-top">
                             {idx + 1}
                           </td>
                           <td className="px-2 py-1.5 border border-slate-200 align-top">
-                            <span className="font-mono font-semibold text-slate-900 tabular-nums block whitespace-nowrap">
+                            <span className="font-sans font-semibold text-slate-900 tabular-nums block whitespace-nowrap">
                               {row.tanggalText}
                             </span>
                             <span className="text-[8pt] text-slate-600 block mt-0.5">
@@ -8211,7 +8532,7 @@ export default function PusatLaporanPage() {
                               <div className="space-y-0.5">
                                 {row.pengisiList.map((pg, pIdx) => (
                                   <div key={`${row.id}-pg-${pIdx}`} className="text-slate-800 break-words">
-                                    <span className="font-mono text-slate-500 mr-1">{pIdx + 1}.</span>
+                                    <span className="font-sans tabular-nums text-slate-500 mr-1">{pIdx + 1}.</span>
                                     <span className="font-semibold">{pg.nama}</span>
                                     {pg.peran ? (
                                       <span className="text-slate-600"> ({pg.peran})</span>
@@ -8329,7 +8650,7 @@ export default function PusatLaporanPage() {
                   <tbody>
                     {syahriyahTunggakan.detail.map((row, idx) => (
                       <tr key={row.id}>
-                        <td className="px-2 py-1 border border-slate-200 text-center font-mono tabular-nums">
+                        <td className="px-2 py-1 border border-slate-200 text-center font-sans tabular-nums">
                           {idx + 1}
                         </td>
                         <td className="px-2 py-1 border border-slate-200 font-semibold text-slate-900">
@@ -8338,13 +8659,13 @@ export default function PusatLaporanPage() {
                         <td className="px-2 py-1 border border-slate-200 text-slate-700 whitespace-nowrap">
                           {row.kamar}
                         </td>
-                        <td className="px-2 py-1 border border-slate-200 font-mono tabular-nums whitespace-nowrap">
+                        <td className="px-2 py-1 border border-slate-200 font-sans tabular-nums whitespace-nowrap">
                           {row.tglMasuk}
                         </td>
                         <td className="px-2 py-1 border border-slate-200 text-slate-700">
                           {row.bulanMenunggak} ({row.jumlahBulan} bln)
                         </td>
-                        <td className="px-2 py-1 border border-slate-200 text-right font-mono font-bold tabular-nums text-rose-700 whitespace-nowrap">
+                        <td className="px-2 py-1 border border-slate-200 text-right font-sans font-bold tabular-nums text-rose-700 whitespace-nowrap">
                           {formatRupiah(row.totalTunggakan)}
                         </td>
                       </tr>
@@ -8389,7 +8710,7 @@ export default function PusatLaporanPage() {
                   <tbody>
                     {perizinanReportRows.map((row, idx) => (
                       <tr key={row.id}>
-                        <td className="px-1.5 py-1.5 border border-slate-200 text-center font-mono tabular-nums whitespace-nowrap align-top">
+                        <td className="px-1.5 py-1.5 border border-slate-200 text-center font-sans tabular-nums whitespace-nowrap align-top">
                           {idx + 1}
                         </td>
                         <td className="px-1.5 py-1.5 border border-slate-200 font-semibold text-slate-900 break-words align-top">
@@ -8398,13 +8719,13 @@ export default function PusatLaporanPage() {
                         <td className="px-1.5 py-1.5 border border-slate-200 text-center text-slate-700 break-words align-top">
                           {row.kamar}
                         </td>
-                        <td className="px-1.5 py-1.5 border border-slate-200 text-center font-mono tabular-nums whitespace-nowrap align-top">
+                        <td className="px-1.5 py-1.5 border border-slate-200 text-center font-sans tabular-nums whitespace-nowrap align-top">
                           {row.tglPulang}
                         </td>
-                        <td className="px-1.5 py-1.5 border border-slate-200 text-center font-mono tabular-nums whitespace-nowrap align-top">
+                        <td className="px-1.5 py-1.5 border border-slate-200 text-center font-sans tabular-nums whitespace-nowrap align-top">
                           {row.rencanaKembali}
                         </td>
-                        <td className="px-1.5 py-1.5 border border-slate-200 text-center font-mono tabular-nums whitespace-nowrap align-top">
+                        <td className="px-1.5 py-1.5 border border-slate-200 text-center font-sans tabular-nums whitespace-nowrap align-top">
                           {row.tglKembali}
                         </td>
                         <td className="px-1.5 py-1.5 border border-slate-200 text-slate-700 break-words align-top">
@@ -8463,25 +8784,25 @@ export default function PusatLaporanPage() {
                       <tbody>
                         {dapurExtraReports.absen.rows.map((r, idx) => (
                           <tr key={`dapur-abs-${idx}`} className="break-inside-avoid">
-                            <td className="px-2 py-1.5 border border-slate-200 text-center font-mono tabular-nums whitespace-nowrap">
+                            <td className="px-2 py-1.5 border border-slate-200 text-center font-sans tabular-nums whitespace-nowrap">
                               {idx + 1}
                             </td>
                             <td className="px-2 py-1.5 border border-slate-200 font-semibold text-slate-900">
                               {r.nama}
                             </td>
-                            <td className="px-2 py-1.5 border border-slate-200 text-center font-mono tabular-nums whitespace-nowrap">
+                            <td className="px-2 py-1.5 border border-slate-200 text-center font-sans tabular-nums whitespace-nowrap">
                               {r.total}
                             </td>
-                            <td className="px-2 py-1.5 border border-slate-200 text-center font-mono font-semibold text-emerald-800 tabular-nums whitespace-nowrap">
+                            <td className="px-2 py-1.5 border border-slate-200 text-center font-sans font-semibold text-emerald-800 tabular-nums whitespace-nowrap">
                               {r.hadir}
                             </td>
-                            <td className="px-2 py-1.5 border border-slate-200 text-center font-mono text-amber-800 tabular-nums whitespace-nowrap">
+                            <td className="px-2 py-1.5 border border-slate-200 text-center font-sans text-amber-800 tabular-nums whitespace-nowrap">
                               {r.izinTelat}
                             </td>
-                            <td className="px-2 py-1.5 border border-slate-200 text-center font-mono text-rose-700 tabular-nums whitespace-nowrap">
+                            <td className="px-2 py-1.5 border border-slate-200 text-center font-sans text-rose-700 tabular-nums whitespace-nowrap">
                               {r.alpha}
                             </td>
-                            <td className="px-2 py-1.5 border border-slate-200 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                            <td className="px-2 py-1.5 border border-slate-200 text-right font-sans font-bold text-slate-900 tabular-nums whitespace-nowrap">
                               {r.persen}%
                             </td>
                           </tr>
@@ -8490,19 +8811,19 @@ export default function PusatLaporanPage() {
                           <td colSpan={2} className="px-2 py-1.5 border border-slate-200">
                             Total Keseluruhan
                           </td>
-                          <td className="px-2 py-1.5 border border-slate-200 text-center font-mono tabular-nums">
+                          <td className="px-2 py-1.5 border border-slate-200 text-center font-sans tabular-nums">
                             {dapurExtraReports.absen.totals.total}
                           </td>
-                          <td className="px-2 py-1.5 border border-slate-200 text-center font-mono text-emerald-800 tabular-nums">
+                          <td className="px-2 py-1.5 border border-slate-200 text-center font-sans text-emerald-800 tabular-nums">
                             {dapurExtraReports.absen.totals.hadir}
                           </td>
-                          <td className="px-2 py-1.5 border border-slate-200 text-center font-mono text-amber-800 tabular-nums">
+                          <td className="px-2 py-1.5 border border-slate-200 text-center font-sans text-amber-800 tabular-nums">
                             {dapurExtraReports.absen.totals.izinTelat}
                           </td>
-                          <td className="px-2 py-1.5 border border-slate-200 text-center font-mono text-rose-700 tabular-nums">
+                          <td className="px-2 py-1.5 border border-slate-200 text-center font-sans text-rose-700 tabular-nums">
                             {dapurExtraReports.absen.totals.alpha}
                           </td>
-                          <td className="px-2 py-1.5 border border-slate-200 text-right font-mono tabular-nums">
+                          <td className="px-2 py-1.5 border border-slate-200 text-right font-sans tabular-nums">
                             {dapurExtraReports.absen.persenTotal}%
                           </td>
                         </tr>
@@ -8566,7 +8887,7 @@ export default function PusatLaporanPage() {
                       <tbody>
                         {dapurExtraReports.buku1.mutations.map((m) => (
                           <tr key={m.id} className="break-inside-avoid">
-                            <td className="px-2 py-1.5 border border-slate-200 font-mono tabular-nums whitespace-nowrap">
+                            <td className="px-2 py-1.5 border border-slate-200 font-sans tabular-nums whitespace-nowrap">
                               {m.tanggal}
                             </td>
                             <td className="px-2 py-1.5 border border-slate-200 font-semibold text-slate-800 whitespace-nowrap">
@@ -8579,13 +8900,13 @@ export default function PusatLaporanPage() {
                               ) : null}
                             </td>
                             <td
-                              className={`px-2 py-1.5 border border-slate-200 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
+                              className={`px-2 py-1.5 border border-slate-200 text-right font-sans font-bold tabular-nums whitespace-nowrap ${
                                 m.arah === 'masuk' ? 'text-emerald-800' : 'text-rose-700'
                               }`}
                             >
                               {m.arah === 'masuk' ? '+' : '-'} {formatRupiah(m.nominal)}
                             </td>
-                            <td className="px-2 py-1.5 border border-slate-200 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                            <td className="px-2 py-1.5 border border-slate-200 text-right font-sans tabular-nums text-slate-700 whitespace-nowrap">
                               {formatRupiah(m.saldo)}
                             </td>
                           </tr>
@@ -8650,7 +8971,7 @@ export default function PusatLaporanPage() {
                       <tbody>
                         {dapurExtraReports.buku2.transactions.map((t) => (
                           <tr key={t.id} className="break-inside-avoid">
-                            <td className="px-2 py-1.5 border border-slate-200 font-mono tabular-nums whitespace-nowrap">
+                            <td className="px-2 py-1.5 border border-slate-200 font-sans tabular-nums whitespace-nowrap">
                               {t.tanggal}
                             </td>
                             <td className="px-2 py-1.5 border border-slate-200 font-semibold text-slate-800 whitespace-nowrap">
@@ -8663,13 +8984,13 @@ export default function PusatLaporanPage() {
                               ) : null}
                             </td>
                             <td
-                              className={`px-2 py-1.5 border border-slate-200 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
+                              className={`px-2 py-1.5 border border-slate-200 text-right font-sans font-bold tabular-nums whitespace-nowrap ${
                                 t.arah === 'masuk' ? 'text-emerald-800' : 'text-rose-700'
                               }`}
                             >
                               {t.arah === 'masuk' ? '+' : '-'} {formatRupiah(t.nominal)}
                             </td>
-                            <td className="px-2 py-1.5 border border-slate-200 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                            <td className="px-2 py-1.5 border border-slate-200 text-right font-sans tabular-nums text-slate-700 whitespace-nowrap">
                               {formatRupiah(t.saldo)}
                             </td>
                           </tr>
@@ -8832,21 +9153,33 @@ export default function PusatLaporanPage() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     data-siap-live-logo="true"
-                    src={pondokLogoUrl || undefined}
-                    alt="Logo Pondok Pesantren An-Nur 1"
+                    src={pengaturan.logo_url || undefined}
+                    alt={`Logo ${pengaturan.nama_pesantren}`}
                     referrerPolicy="no-referrer"
-                    className={`${pondokLogoUrl ? '' : 'hidden '}w-14 h-14 object-contain shrink-0`}
+                    className={`${pengaturan.logo_url ? '' : 'hidden '}w-14 h-14 object-contain shrink-0`}
                   />
-                  <div className="leading-tight">
+                  {!pengaturan.logo_url && (
+                    <div
+                      data-siap-logo-fallback="true"
+                      className="w-14 h-14 rounded-full bg-[#1E5C27] text-white border-2 border-[#2A8E1B] flex items-center justify-center text-[13pt] font-extrabold shrink-0"
+                    >
+                      {getPesantrenInitials(pengaturan.nama_pesantren)}
+                    </div>
+                  )}
+                  <div className="leading-tight min-w-0">
+                    {pengaturan.nama_yayasan && (
+                      <p className="text-[8.5pt] font-bold uppercase tracking-wider text-[#2A8E1B]">
+                        {pengaturan.nama_yayasan}
+                      </p>
+                    )}
                     <p className="text-[11.5pt] font-extrabold uppercase tracking-wide text-[#1E5C27]">
-                      PONDOK PESANTREN
+                      {pengaturan.nama_pesantren}
                     </p>
-                    <p className="text-[11.5pt] font-extrabold uppercase tracking-wide text-[#1E5C27]">
-                      AN NUR 1
-                    </p>
-                    <p className="text-[6.5pt] font-bold uppercase tracking-wider text-[#2A8E1B] mt-0.5">
-                      MONGGO NDEREK - NDEREK NYITAK SHOLIHIN SHOLIHAT
-                    </p>
+                    {pengaturan.slogan && (
+                      <p className="text-[6.5pt] font-bold uppercase tracking-wider text-[#2A8E1B] mt-0.5">
+                        {pengaturan.slogan}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -8870,8 +9203,19 @@ export default function PusatLaporanPage() {
                     )}
                   </div>
                   <div className="mt-9 space-y-1 text-[10.5pt] font-medium text-[#2A8E1B]">
-                    <p>Jl. Diponegoro IV / 2-6 Bululawang, Malang (65171)</p>
-                    <p>Jawa Timur Indonesia</p>
+                    {(pengaturan.alamat_lengkap || pengaturan.kota_surat) && (
+                      <p>{pengaturan.alamat_lengkap || pengaturan.kota_surat}</p>
+                    )}
+                    {(pengaturan.no_telepon || pengaturan.email_resmi) && (
+                      <p>
+                        {[
+                          pengaturan.no_telepon ? `Telp. ${pengaturan.no_telepon}` : '',
+                          pengaturan.email_resmi ? `Email: ${pengaturan.email_resmi}` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' \u2022 ')}
+                      </p>
+                    )}
                     <p className="pt-2 text-[9.5pt] font-semibold text-[#1E5C27]/85">
                       Dicetak: {coverMeta.printedLabel}
                     </p>
@@ -8906,24 +9250,43 @@ export default function PusatLaporanPage() {
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             data-siap-live-logo="true"
-                            src={pondokLogoUrl || undefined}
-                            alt="Logo An-Nur 1"
+                            src={pengaturan.logo_url || undefined}
+                            alt={`Logo ${pengaturan.nama_pesantren}`}
                             referrerPolicy="no-referrer"
-                            className={`${pondokLogoUrl ? '' : 'hidden '}w-11 h-11 object-contain shrink-0`}
+                            className={`${pengaturan.logo_url ? '' : 'hidden '}w-11 h-11 object-contain shrink-0`}
                           />
-                          <div className="min-w-0 leading-tight">
+                          {!pengaturan.logo_url && (
+                            <div
+                              data-siap-logo-fallback="true"
+                              className="w-11 h-11 rounded-full bg-emerald-900 text-white border border-emerald-700 flex items-center justify-center text-[10pt] font-extrabold shrink-0"
+                            >
+                              {getPesantrenInitials(pengaturan.nama_pesantren)}
+                            </div>
+                          )}
+                          <div className="min-w-0 leading-tight text-left">
                             <p
                               dir="rtl"
-                              className="siap-arabic-kop text-[12pt] font-bold text-slate-900 leading-[1.15]"
+                              className="siap-arabic-kop text-[13pt] font-bold text-slate-900 leading-[1.2] text-left"
                             >
-                              معهد النور الأول الإسلامي
+                              {pengaturan.nama_arab}
                             </p>
-                            <p className="text-[11pt] font-extrabold tracking-wide text-slate-900 uppercase leading-tight">
-                              PONDOK PESANTREN AN-NUR 1
+                            <p className="text-[11pt] font-extrabold tracking-wide text-slate-900 uppercase leading-tight text-left">
+                              {pengaturan.nama_pesantren}
                             </p>
-                            <p className="text-[7.5pt] text-slate-600 leading-tight mt-0.5">
-                              Jl. Diponegoro IV / 2-6 Bululawang (65171) Telp. (0341) 805610 &bull; Malang - Jawa Timur
-                            </p>
+                            {(pengaturan.alamat_lengkap ||
+                              pengaturan.no_telepon ||
+                              pengaturan.email_resmi ||
+                              pengaturan.kota_surat) && (
+                              <p className="text-[7.5pt] text-slate-600 leading-tight mt-0.5 text-left">
+                                {[
+                                  pengaturan.alamat_lengkap || pengaturan.kota_surat,
+                                  pengaturan.no_telepon ? `Telp. ${pengaturan.no_telepon}` : '',
+                                  pengaturan.email_resmi ? `Email: ${pengaturan.email_resmi}` : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' \u2022 ')}
+                              </p>
+                            )}
                           </div>
                         </div>
                         <div className="text-right shrink-0 leading-tight">
