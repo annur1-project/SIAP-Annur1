@@ -33,8 +33,6 @@ import { formatRupiah } from '@/lib/laporan';
 import {
   calculatePsbBilling,
   compressBuktiTransfer,
-  computePromoDisplayRemaining,
-  countVerifiedPsbQuota,
   fetchPsbRecords,
   generateNextNoRegistrasi,
   normalizeWaNumber,
@@ -120,13 +118,52 @@ export default function DaftarPublicPage() {
 
   useEffect(() => {
     let active = true;
+    const fetchKuotaTerpakai = async (fallbackRecords: PsbPendaftaranRecord[]): Promise<number> => {
+      try {
+        const { data: rpcData, error: rpcError } = await supabase.rpc('get_psb_kuota_terpakai');
+        if (!rpcError && rpcData !== null && rpcData !== undefined) {
+          const parsed =
+            typeof rpcData === 'number'
+              ? rpcData
+              : typeof rpcData === 'string' && rpcData.trim() !== ''
+              ? Number(rpcData)
+              : NaN;
+          if (Number.isFinite(parsed) && parsed >= 0) {
+            return parsed;
+          }
+        }
+      } catch {
+        // lanjut ke fallback query tabel psb_pendaftaran
+      }
+
+      try {
+        const { data: rows, error: rowsErr } = await supabase
+          .from('psb_pendaftaran')
+          .select('id, status');
+        if (!rowsErr && Array.isArray(rows)) {
+          return rows.filter((r) => {
+            const st = String((r as { status?: string }).status || '').toLowerCase();
+            return st !== 'dibatalkan' && st !== 'batal' && st !== 'ditolak';
+          }).length;
+        }
+      } catch {
+        // fallback ke records lokal jika tabel belum siap
+      }
+
+      return fallbackRecords.filter((r) => {
+        const st = String(r.status || '').toLowerCase();
+        return st !== 'dibatalkan' && st !== 'batal' && st !== 'ditolak';
+      }).length;
+    };
+
     const loadInit = async () => {
       const localExt = readExtendedLocal();
-      const [setRes, santriCountRes, psbRes] = await Promise.all([
+      const [setRes, psbRes] = await Promise.all([
         supabase.from('pengaturan_aplikasi').select('*').eq('id', 1).maybeSingle(),
-        supabase.from('santri').select('id'),
         fetchPsbRecords(),
       ]);
+
+      const usedCount = await fetchKuotaTerpakai(psbRes.records);
 
       if (!active) return;
 
@@ -157,9 +194,8 @@ export default function DaftarPublicPage() {
           : PSB_PROFIL_PONDOK.rekeningOfflinePdf.atasNama,
       });
 
-      const santriCount = Array.isArray(santriCountRes.data) ? santriCountRes.data.length : 0;
       setExistingPsb(psbRes.records);
-      setQuotaUsed(countVerifiedPsbQuota(psbRes.records, santriCount));
+      setQuotaUsed(usedCount);
       setLoadingInit(false);
     };
 
@@ -176,25 +212,29 @@ export default function DaftarPublicPage() {
   const tahunAjaranPsbAktif = String(
     skema.tahun_ajaran_psb || dynamicPsbInfo.tahunAjaranPsb || '...'
   );
-  const promoSisaTampil = useMemo(
-    () =>
-      computePromoDisplayRemaining({
-        psbRecordsCount: existingPsb.length,
-        kuotaTotal: Number(skema.kuota_gratis_uang_pangkal || 100),
-        realQuotaUsed: quotaUsed,
-        promoDisplayStart: Number(skema.kuota_promo_tampil_awal || 25),
-      }),
-    [existingPsb.length, skema.kuota_gratis_uang_pangkal, skema.kuota_promo_tampil_awal, quotaUsed]
+
+  const maxKuota = useMemo(() => {
+    const raw = Number(skema.kuota_gratis_uang_pangkal);
+    return Number.isFinite(raw) && raw > 0 ? raw : 100;
+  }, [skema.kuota_gratis_uang_pangkal]);
+
+  const skemaEfektif = useMemo(
+    () => ({ ...skema, kuota_gratis_uang_pangkal: maxKuota }),
+    [skema, maxKuota]
   );
+
+  const sisaKuota = Math.max(0, maxKuota - quotaUsed);
+  const isPromoAktif = sisaKuota > 0;
 
   const billingReguler = useMemo(
     () =>
       calculatePsbBilling({
         paket: 'reguler',
         jumlahPendaftarTerhitung: quotaUsed,
-        skema,
+        skema: skemaEfektif,
+        forceFreeUangPangkal: isPromoAktif,
       }),
-    [quotaUsed, skema]
+    [quotaUsed, skemaEfektif, isPromoAktif]
   );
 
   const billingVip = useMemo(
@@ -202,9 +242,10 @@ export default function DaftarPublicPage() {
       calculatePsbBilling({
         paket: 'vip',
         jumlahPendaftarTerhitung: quotaUsed,
-        skema,
+        skema: skemaEfektif,
+        forceFreeUangPangkal: isPromoAktif,
       }),
-    [quotaUsed, skema]
+    [quotaUsed, skemaEfektif, isPromoAktif]
   );
 
   const selectedBilling = paket === 'vip' ? billingVip : billingReguler;
@@ -383,6 +424,8 @@ export default function DaftarPublicPage() {
     };
 
     const { record } = await savePsbRecord(newRecord);
+    setExistingPsb((prev) => [record, ...prev]);
+    setQuotaUsed((prev) => prev + 1);
     setSubmitting(false);
     setSubmittedRecord(record);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -566,11 +609,15 @@ export default function DaftarPublicPage() {
 
             <div className="bg-white/10 border border-white/20 rounded-xl px-4 py-3 shrink-0 text-left sm:text-right">
               <p className="text-[11px] font-semibold text-emerald-200">
-                Kuota Free Uang Pangkal {formatRupiah(skema.uang_pangkal)}
+                Promo {maxKuota} Pendaftar Pertama ({quotaUsed} / {maxKuota} Terisi)
               </p>
-              <p className="text-lg sm:text-xl font-black tabular-nums mt-0.5">
-                {billingReguler.rincian.isFreeUangPangkal && promoSisaTampil > 0
-                  ? `Sisa ${promoSisaTampil} / ${billingReguler.rincian.kuotaPromoTotal} Kuota`
+              <p className="text-base sm:text-lg font-black tabular-nums mt-0.5">
+                {loadingInit
+                  ? 'Memuat kuota promo...'
+                  : isPromoAktif
+                  ? `Tersisa ${sisaKuota} Kuota Promo Free Uang Pangkal ${formatRupiah(
+                      Number(skema.uang_pangkal || 5000000)
+                    )}`
                   : 'Kuota Promo Penuh'}
               </p>
             </div>
@@ -682,7 +729,9 @@ export default function DaftarPublicPage() {
                                   <span className="line-through text-slate-400 mr-1.5 text-[11px]">
                                     {formatRupiah(it.nominalNormal)}
                                   </span>
-                                  <span className="font-bold text-emerald-700">GRATIS</span>
+                                  <span className="font-bold text-emerald-700">
+                                    Rp 0 (Gratis Kuota Promo)
+                                  </span>
                                 </span>
                               ) : (
                                 <span className="font-mono font-semibold text-slate-800">

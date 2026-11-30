@@ -39,7 +39,6 @@ import { formatRupiah } from '@/lib/laporan';
 import { insertKeuanganTransaksiResilient } from '@/lib/keuangan';
 import {
   calculatePsbBilling,
-  countVerifiedPsbQuota,
   deletePsbRecord,
   fetchPsbRecords,
   generateNextNoRegistrasi,
@@ -97,7 +96,7 @@ export default function PendaftaranInternalPage() {
   const canEdit = canEditModule('pendaftaran');
 
   const [records, setRecords] = useState<PsbPendaftaranRecord[]>([]);
-  const [santriList, setSantriList] = useState<Array<{ id: string; nis?: string | null }>>([]);
+  const [quotaUsed, setQuotaUsed] = useState(0);
   const [loading, setLoading] = useState(true);
   const [tableMissing, setTableMissing] = useState(false);
   const [savingAction, setSavingAction] = useState(false);
@@ -179,13 +178,53 @@ export default function PendaftaranInternalPage() {
   } | null>(null);
   const [downloadingNotaPng, setDownloadingNotaPng] = useState(false);
 
+  const fetchPsbKuotaTerpakai = useCallback(
+    async (fallbackRecords: PsbPendaftaranRecord[]): Promise<number> => {
+      try {
+        const { data: rpcData, error: rpcError } = await supabase.rpc('get_psb_kuota_terpakai');
+        if (!rpcError && rpcData !== null && rpcData !== undefined) {
+          const parsed =
+            typeof rpcData === 'number'
+              ? rpcData
+              : typeof rpcData === 'string' && rpcData.trim() !== ''
+              ? Number(rpcData)
+              : NaN;
+          if (Number.isFinite(parsed) && parsed >= 0) {
+            return parsed;
+          }
+        }
+      } catch {
+        // fallback ke query tabel psb_pendaftaran
+      }
+
+      try {
+        const { data: rows, error: rowsErr } = await supabase
+          .from('psb_pendaftaran')
+          .select('id, status');
+        if (!rowsErr && Array.isArray(rows)) {
+          return rows.filter((r) => {
+            const st = String((r as { status?: string }).status || '').toLowerCase();
+            return st !== 'dibatalkan' && st !== 'batal' && st !== 'ditolak';
+          }).length;
+        }
+      } catch {
+        // fallback ke records lokal jika tabel belum tersedia
+      }
+
+      return fallbackRecords.filter((r) => {
+        const st = String(r.status || '').toLowerCase();
+        return st !== 'dibatalkan' && st !== 'batal' && st !== 'ditolak';
+      }).length;
+    },
+    []
+  );
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     clearPsbLocalCache();
     const localExt = readExtendedLocal();
-    const [psbRes, santriRes, setRes, authRes, livePsbIdsRes] = await Promise.all([
+    const [psbRes, setRes, authRes, livePsbIdsRes] = await Promise.all([
       fetchPsbRecords(),
-      supabase.from('santri').select('id, nis'),
       supabase.from('pengaturan_aplikasi').select('*').eq('id', 1).maybeSingle(),
       supabase.auth.getUser(),
       supabase.from('psb_pendaftaran').select('id'),
@@ -199,13 +238,12 @@ export default function PendaftaranInternalPage() {
       finalTableMissing = false;
     }
 
+    const usedCount = await fetchPsbKuotaTerpakai(finalRecords);
+
     clearPsbLocalCache();
     setRecords(finalRecords);
+    setQuotaUsed(usedCount);
     setTableMissing(finalTableMissing);
-
-    if (Array.isArray(santriRes.data)) {
-      setSantriList(santriRes.data as Array<{ id: string; nis?: string | null }>);
-    }
 
     const row = (setRes.data || {}) as Record<string, unknown>;
     const mergedAturan = mergeAturanOperasional(
@@ -239,7 +277,7 @@ export default function PendaftaranInternalPage() {
     }
 
     setLoading(false);
-  }, [pengurus]);
+  }, [pengurus, fetchPsbKuotaTerpakai]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -253,11 +291,18 @@ export default function PendaftaranInternalPage() {
     return () => clearTimeout(timer);
   }, [loadAll]);
 
-  const quotaUsed = useMemo(
-    () => countVerifiedPsbQuota(records, santriList.length),
-    [records, santriList.length]
+  const maxKuota = useMemo(() => {
+    const raw = Number(skema.kuota_gratis_uang_pangkal);
+    return Number.isFinite(raw) && raw > 0 ? raw : 100;
+  }, [skema.kuota_gratis_uang_pangkal]);
+
+  const skemaEfektif = useMemo(
+    () => ({ ...skema, kuota_gratis_uang_pangkal: maxKuota }),
+    [skema, maxKuota]
   );
-  const sisaKuota = Math.max(0, Number(skema.kuota_gratis_uang_pangkal || 100) - quotaUsed);
+
+  const sisaKuota = Math.max(0, maxKuota - quotaUsed);
+  const isPromoAktif = sisaKuota > 0;
 
   const openDetailModal = (rec: PsbPendaftaranRecord) => {
     setSelected(rec);
@@ -666,7 +711,8 @@ export default function PendaftaranInternalPage() {
     const billing = calculatePsbBilling({
       paket: offPaket,
       jumlahPendaftarTerhitung: quotaUsed,
-      skema,
+      skema: skemaEfektif,
+      forceFreeUangPangkal: isPromoAktif,
       nominalKeringanan: offKeringanan,
       dpTerbayar: offLangsungVerifikasi ? nominalDp : 0,
       pelunasanTerbayar: 0,
@@ -749,7 +795,9 @@ export default function PendaftaranInternalPage() {
 
     const { record } = await savePsbRecord(newRecord);
     clearPsbLocalCache();
-    setRecords((prev) => [record, ...prev]);
+    const nextRecords = [record, ...records];
+    setRecords(nextRecords);
+    setQuotaUsed(await fetchPsbKuotaTerpakai(nextRecords));
     setOfflineSaving(false);
     setOfflineModalOpen(false);
     openDetailModal(record);
@@ -775,7 +823,8 @@ export default function PendaftaranInternalPage() {
     const billing = calculatePsbBilling({
       paket: selected.paket,
       jumlahPendaftarTerhitung: quotaUsed,
-      skema,
+      skema: skemaEfektif,
+      forceFreeUangPangkal: selected.dapat_promo_pangkal || isPromoAktif,
       nominalKeringanan: editKeringanan,
       dpTerbayar: nominalVerif,
       pelunasanTerbayar: 0,
@@ -833,7 +882,9 @@ export default function PendaftaranInternalPage() {
 
     const { record } = await savePsbRecord(updated);
     clearPsbLocalCache();
-    setRecords((prev) => prev.map((r) => (r.id === record.id ? record : r)));
+    const nextRecords = records.map((r) => (r.id === record.id ? record : r));
+    setRecords(nextRecords);
+    setQuotaUsed(await fetchPsbKuotaTerpakai(nextRecords));
     setSelected(record);
     setSavingAction(false);
     showToast(
@@ -851,7 +902,7 @@ export default function PendaftaranInternalPage() {
     const billing = calculatePsbBilling({
       paket: selected.paket,
       jumlahPendaftarTerhitung: quotaUsed,
-      skema,
+      skema: skemaEfektif,
       forceFreeUangPangkal: selected.dapat_promo_pangkal,
       nominalKeringanan: editKeringanan,
       dpTerbayar: selected.dp_terbayar,
@@ -966,7 +1017,7 @@ export default function PendaftaranInternalPage() {
     const billing = calculatePsbBilling({
       paket: rec.paket,
       jumlahPendaftarTerhitung: quotaUsed,
-      skema,
+      skema: skemaEfektif,
       forceFreeUangPangkal: rec.dapat_promo_pangkal,
       nominalKeringanan: rec.nominal_keringanan,
       dpTerbayar,
@@ -1030,11 +1081,16 @@ export default function PendaftaranInternalPage() {
     const tglMasuk = tglMasukAktual || `${defaultTahunPsb}-07-01`;
 
     setSavingAction(true);
+    const { data: existingSantriRows } = await supabase.from('santri').select('id, nis');
+    const workingSantri = Array.isArray(existingSantriRows)
+      ? (existingSantriRows as Array<{ id: string; nis?: string | null }>)
+      : [];
+
     const res = await activateSinglePsbRecord({
       rec: selected,
       kamar: roomFinal,
       tglMasuk,
-      workingSantri: santriList,
+      workingSantri,
     });
     setSavingAction(false);
 
@@ -1044,9 +1100,7 @@ export default function PendaftaranInternalPage() {
     }
 
     const record = res.updatedRecord;
-    const newEntry = res.newSantriEntry;
     setRecords((prev) => prev.map((r) => (r.id === record.id ? record : r)));
-    setSantriList((prev) => [...prev, newEntry]);
     setSelectedIds((prev) => prev.filter((id) => id !== record.id));
     setSelected(record);
     showToast(
@@ -1059,9 +1113,11 @@ export default function PendaftaranInternalPage() {
   const handleBulkAktifkanMassal = async () => {
     if (!canEdit || selectedEligibleRecords.length === 0) return;
     setBulkActivating(true);
-    const workingSantri = [...santriList];
+    const { data: existingSantriRows } = await supabase.from('santri').select('id, nis');
+    const workingSantri: Array<{ id: string; nis?: string | null }> = Array.isArray(existingSantriRows)
+      ? [...(existingSantriRows as Array<{ id: string; nis?: string | null }>)]
+      : [];
     const updatedMap = new Map<string, PsbPendaftaranRecord>();
-    const newlyCreatedSantri: Array<{ id: string; nis: string }> = [];
     let successCount = 0;
     let firstError = '';
 
@@ -1078,7 +1134,6 @@ export default function PendaftaranInternalPage() {
       });
       if (res.ok && res.updatedRecord && res.newSantriEntry) {
         workingSantri.push(res.newSantriEntry);
-        newlyCreatedSantri.push(res.newSantriEntry);
         updatedMap.set(res.updatedRecord.id, res.updatedRecord);
         successCount += 1;
       } else if (!firstError) {
@@ -1088,7 +1143,6 @@ export default function PendaftaranInternalPage() {
 
     if (updatedMap.size > 0) {
       setRecords((prev) => prev.map((r) => updatedMap.get(r.id) || r));
-      setSantriList((prev) => [...prev, ...newlyCreatedSantri]);
     }
     setSelectedIds([]);
     setBulkActivating(false);
@@ -1132,7 +1186,9 @@ export default function PendaftaranInternalPage() {
     };
     const { record } = await savePsbRecord(updated);
     clearPsbLocalCache();
-    setRecords((prev) => prev.map((r) => (r.id === record.id ? record : r)));
+    const nextRecords = records.map((r) => (r.id === record.id ? record : r));
+    setRecords(nextRecords);
+    setQuotaUsed(await fetchPsbKuotaTerpakai(nextRecords));
     setSelected(record);
     setEditCatatanPengurus(reasonText);
     setSavingAction(false);
@@ -1143,7 +1199,9 @@ export default function PendaftaranInternalPage() {
     if (!canEdit) return;
     await deletePsbRecord(id);
     clearPsbLocalCache();
-    setRecords((prev) => prev.filter((r) => r.id !== id));
+    const nextRecords = records.filter((r) => r.id !== id);
+    setRecords(nextRecords);
+    setQuotaUsed(await fetchPsbKuotaTerpakai(nextRecords));
     setConfirmDeleteId(null);
     if (selected?.id === id) setSelected(null);
     showToast('success', 'Data antrean PSB dihapus.');
@@ -1283,10 +1341,13 @@ export default function PendaftaranInternalPage() {
         <div className="siap-soft-box border rounded-2xl p-4">
           <p className="text-[11px] font-semibold siap-text-accent flex items-center gap-1">
             <Sparkles className="w-3.5 h-3.5" />
-            Sisa Kuota Free Pangkal (100)
+            Kuota Promo Free Pangkal ({maxKuota})
           </p>
           <p className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-1">
-            {sisaKuota} / {skema.kuota_gratis_uang_pangkal}
+            {quotaUsed} / {maxKuota}
+          </p>
+          <p className="text-[11px] font-semibold text-slate-600 mt-0.5 tabular-nums">
+            {isPromoAktif ? `Tersisa ${sisaKuota} kuota promo` : 'Kuota promo penuh'}
           </p>
         </div>
       </div>
@@ -2252,7 +2313,8 @@ export default function PendaftaranInternalPage() {
                   const previewBilling = calculatePsbBilling({
                     paket: offPaket,
                     jumlahPendaftarTerhitung: quotaUsed,
-                    skema,
+                    skema: skemaEfektif,
+                    forceFreeUangPangkal: isPromoAktif,
                     nominalKeringanan: offKeringanan,
                     dpTerbayar: Number(offDpNominal || 0),
                     pelunasanTerbayar: 0,

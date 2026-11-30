@@ -196,7 +196,7 @@ function normalizeDivisiName(raw: string): string {
   ) {
     return trimmed;
   }
-  if (/^(?:dewan\s+harian.*|pimpinan\s*(?:&|dan)\s*harian|pengurus\s+harian|pengurus\s+inti|pimpinan|harian|inti)$/i.test(trimmed)) {
+  if (/^(?:dewan\s+(?:harian|pimpinan).*|pimpinan\s*(?:&|dan)\s*harian|pengurus\s+harian|pengurus\s+inti|pimpinan|harian|inti)$/i.test(trimmed)) {
     return 'Dewan Harian';
   }
   if (/^sie\s+koprasi$/i.test(trimmed)) return 'Sie Koperasi';
@@ -729,6 +729,7 @@ export default function PusatLaporanPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
+  const [pondokLogoUrl, setPondokLogoUrl] = useState<string>('');
 
   const docWrapperRef = useRef<HTMLDivElement>(null);
   const personaliaSourceRef = useRef<HTMLDivElement>(null);
@@ -1082,6 +1083,17 @@ export default function PusatLaporanPage() {
             rawPengaturan?.url_stempel
           ),
         }));
+        const logoCandidate = pickUrl(
+          settingRow.logo_url,
+          settingRow.logo_pondok_url,
+          settingRow.url_logo,
+          rawPengaturan?.logo_url,
+          rawPengaturan?.logo_pondok_url,
+          rawPengaturan?.url_logo
+        );
+        if (logoCandidate) {
+          setPondokLogoUrl(logoCandidate);
+        }
       }
 
       const mergedRooms = [...DEFAULT_KAMAR_ORDER];
@@ -2570,17 +2582,18 @@ export default function PusatLaporanPage() {
       const j = (rawJabatan || '').trim().toLowerCase();
       if (!j || isExcludedTopLeadership('', j)) return false;
       const t = targetSlot.toLowerCase();
-      const isWakil = j.includes('wakil');
+      const isWakil = /\b(?:wakil|waka|wk\.?)\b/i.test(j);
       if (t === 'kepala pondok') {
-        return !isWakil && (j.includes('kepala pondok') || j.includes('ketua pondok'));
+        return !isWakil && (j.includes('kepala pondok') || j.includes('ketua pondok') || j === 'kepala' || j === 'ketua');
       }
       if (t === 'wakil kepala pondok') {
         return (
           isWakil &&
-          (j.includes('kepala pondok') ||
-            j.includes('ketua pondok') ||
-            j === 'wakil kepala' ||
-            j === 'wakil ketua')
+          (j.includes('kepala') ||
+            j.includes('ketua') ||
+            j.includes('pondok') ||
+            j === 'wakil' ||
+            j === 'waka')
         );
       }
       if (t === 'sekretaris') {
@@ -2744,6 +2757,119 @@ export default function PusatLaporanPage() {
       );
     }).length;
   }, [pengurusRows, pengaturanApproval.tahun_ajaran_aktif, todayStr]);
+
+  const coverMeta = useMemo(() => {
+    const scopeDiv = ALL_DIVISIONS.find((d) => d.key === scope);
+    const mainTitle =
+      scope === 'gabungan'
+        ? mode === 'mingguan'
+          ? 'LAPORAN MINGGUAN'
+          : mode === 'bulanan'
+          ? 'LAPORAN BULANAN'
+          : 'LAPORAN PERIODE'
+        : 'LAPORAN DIVISI';
+    const subTitle =
+      scope === 'gabungan'
+        ? 'PENGURUS PONDOK'
+        : (scopeDiv?.label || 'PENGURUS PONDOK').toUpperCase();
+    const yearSource = activeRange.end || activeRange.start || todayStr || '2026';
+    const yearMatch = yearSource.match(/\b(20\d{2})\b/);
+    return {
+      eyebrow: 'PONDOK PESANTREN AN-NUR 1 • PUTRA INDUK',
+      mainTitle,
+      subTitle,
+      periodLabel: periodWindow?.label || bundle?.window.label || '-',
+      comparisonLabel: periodWindow?.comparisonLabel || bundle?.window.comparisonLabel || '',
+      printedLabel: todayStr ? formatTanggalSuratIndo(todayStr) : '-',
+      yearText: yearMatch ? yearMatch[1] : '2026',
+      shortLabel: periodWindow?.shortLabel || bundle?.window.shortLabel || '',
+    };
+  }, [scope, mode, activeRange.end, activeRange.start, todayStr, periodWindow, bundle]);
+
+  const tocItems = useMemo(() => {
+    const BAB_TOC_LIST: Array<{
+      key: ExtendedDivisionKey;
+      code: string;
+      title: string;
+      subtitle: string;
+    }> = [
+      { key: 'administrasi', code: 'Bab I', title: 'Administrasi & Santri', subtitle: 'Sekretaris Pondok' },
+      { key: 'keuangan', code: 'Bab II', title: 'Keuangan Pesantren', subtitle: 'Bendahara Pondok' },
+      { key: 'kegiatan', code: 'Bab III', title: 'Kegiatan Pondok', subtitle: 'Sie Kegiatan' },
+      { key: 'perizinan', code: 'Bab IV', title: 'Perizinan Pulang', subtitle: 'Sie Keamanan' },
+      { key: 'keamanan', code: 'Bab V', title: 'Keamanan & Pelanggaran', subtitle: 'Sie Keamanan' },
+      { key: 'jamaah', code: 'Bab VI', title: 'Absen Sholat Jamaah', subtitle: 'Sie Kegiatan / Jamaah' },
+      { key: 'kesehatan', code: 'Bab VII', title: 'Kesehatan (Poskestren)', subtitle: 'Sie Kesehatan' },
+      { key: 'dapur', code: 'Bab VIII', title: 'Dapur & Konsumsi', subtitle: 'Sie Dapur' },
+      { key: 'sarpras', code: 'Bab IX', title: 'Sarana & Prasarana', subtitle: 'Sie Sarpras' },
+      { key: 'laundry', code: 'Bab X', title: 'Sie Laundry Pondok', subtitle: 'Sie Laundry' },
+      { key: 'kebersihan', code: 'Bab XI', title: 'Kebersihan & Piket', subtitle: 'Sie Kebersihan' },
+      { key: 'koperasi', code: 'Bab XII', title: 'Koperasi Pondok', subtitle: 'Sie Koperasi' },
+      { key: 'psb', code: 'Bab XIII', title: 'Pendaftaran Santri Baru (PSB)', subtitle: 'Panitia PSB' },
+    ];
+
+    const out: Array<{ code: string; title: string; subtitle: string }> = [];
+    const adminIncluded =
+      !isExtraKey(scope) &&
+      (scope === 'gabungan' ? baseSelectedDivisions.includes('administrasi') : scope === 'administrasi');
+    if (adminIncluded) {
+      out.push({
+        code: 'Bagian A',
+        title: 'Struktur Personalia Pengurus Aktif',
+        subtitle: 'Dewan Harian & Divisi-Divisi (1 Lembar)',
+      });
+      out.push({
+        code: 'Bagian B',
+        title: 'Daftar Musyrif Kamar',
+        subtitle: `${kamarOrder.length} Kamar Santri (1 Lembar)`,
+      });
+    }
+    if (scope === 'gabungan' && baseSelectedDivisions.length > 0) {
+      out.push({
+        code: 'Ikhtisar',
+        title: 'Ringkasan Eksekutif Pondok',
+        subtitle: 'Indikator Utama Seluruh Divisi',
+      });
+    }
+    for (const item of BAB_TOC_LIST) {
+      const included =
+        scope === 'gabungan' ? selectedDivisions.includes(item.key) : item.key === scope;
+      if (included) {
+        out.push({ code: item.code, title: item.title, subtitle: item.subtitle });
+      }
+    }
+    const keuanganIncluded =
+      !isExtraKey(scope) &&
+      (scope === 'gabungan' ? baseSelectedDivisions.includes('keuangan') : scope === 'keuangan');
+    if (
+      keuanganIncluded &&
+      showNotaLampiran &&
+      bundle &&
+      bundle.keuangan.lampiranNotaList.length > 0
+    ) {
+      out.push({
+        code: 'Lampiran',
+        title: 'Lampiran Nota Keuangan',
+        subtitle: `${bundle.keuangan.lampiranNotaList.length} Berkas Bukti Transaksi`,
+      });
+    }
+    if (showCoverAndApproval) {
+      out.push({
+        code: 'Penutup',
+        title: 'Lembar Pengesahan',
+        subtitle: 'Ketua Pondok, Sekretaris, & Pengasuh Pondok',
+      });
+    }
+    return out;
+  }, [
+    scope,
+    baseSelectedDivisions,
+    selectedDivisions,
+    kamarOrder.length,
+    showNotaLampiran,
+    bundle,
+    showCoverAndApproval,
+  ]);
 
   const syahriyahTunggakan = useMemo(() => {
     if (!todayStr) {
@@ -3291,6 +3417,12 @@ export default function PusatLaporanPage() {
           .querySelectorAll('[data-siap-hidden-personalia="true"]')
           .forEach((node) => node.removeAttribute('data-siap-hidden-personalia'));
         docRoot
+          .querySelectorAll('[data-siap-hidden-cover="true"]')
+          .forEach((node) => node.removeAttribute('data-siap-hidden-cover'));
+        docRoot
+          .querySelectorAll('[data-siap-hidden-kop="true"]')
+          .forEach((node) => node.removeAttribute('data-siap-hidden-kop'));
+        docRoot
           .querySelectorAll('[data-siap-hidden-cakupan="true"]')
           .forEach((node) => node.removeAttribute('data-siap-hidden-cakupan'));
         docRoot
@@ -3584,163 +3716,95 @@ export default function PusatLaporanPage() {
       });
     }
 
-    // Pastikan Bab I memiliki break-before-page jika berada tepat setelah Cover agar Halaman 2 langsung Bab I
-    if (div1ScopeEl && showCoverAndApproval) {
-      div1ScopeEl.setAttribute('data-siap-page-start', 'true');
-      if (!div1ScopeEl.classList.contains('break-before-page')) {
-        div1ScopeEl.classList.add('break-before-page', 'print:break-before-page');
-        div1ScopeEl.setAttribute('data-siap-added-break-cls', 'true');
+    // 0a. Sembunyikan Cover & Kop bawaan LaporanDocument (digantikan oleh Cover HSN & Kop Berulang di thead cetak)
+    //     sekaligus salin logo resmi Pondok ke slot [data-siap-live-logo="true"]
+    const firstSectionLimit =
+      outermostDivSections[0] || div1ScopeEl || approvalEl || null;
+    const isBeforeMainDivs = (el: HTMLElement): boolean => {
+      if (el === searchContainer) return false;
+      if (outermostDivSections.some((d) => el === d || d.contains(el) || el.contains(d))) return false;
+      if (approvalEl && (el === approvalEl || el.contains(approvalEl) || approvalEl.contains(el))) {
+        return false;
+      }
+      if (
+        firstSectionLimit &&
+        !(el.compareDocumentPosition(firstSectionLimit) & Node.DOCUMENT_POSITION_FOLLOWING)
+      ) {
+        return false;
+      }
+      return true;
+    };
+
+    const origLogoImg = Array.from(searchContainer.querySelectorAll<HTMLImageElement>('img')).find(
+      (img) => {
+        const src = img.getAttribute('src') || '';
+        if (!src) return false;
+        if (approvalEl && approvalEl.contains(img)) return false;
+        if (outermostDivSections.some((d) => d.contains(img))) return false;
+        return isBeforeMainDivs(img);
+      }
+    );
+    if (origLogoImg) {
+      const liveLogoSrc = origLogoImg.getAttribute('src') || '';
+      if (liveLogoSrc) {
+        Promise.resolve().then(() => {
+          setPondokLogoUrl((prev) => prev || liveLogoSrc);
+        });
+        document.querySelectorAll<HTMLImageElement>('[data-siap-live-logo="true"]').forEach((imgEl) => {
+          imgEl.setAttribute('src', liveLogoSrc);
+          imgEl.classList.remove('hidden');
+        });
       }
     }
 
-    // 0a. Perbaiki daftar "CAKUPAN DATA LAPORAN" di halaman Cover agar lengkap, berurutan I. sampai XIII., dan mengalir ke bawah per kolom
-    if (showCoverAndApproval) {
-      const COVER_CAKUPAN_LIST: Array<{ key: ExtendedDivisionKey; label: string }> = [
-        { key: 'administrasi', label: 'I. Administrasi & Santri' },
-        { key: 'keuangan', label: 'II. Keuangan Pesantren' },
-        { key: 'kegiatan', label: 'III. Kegiatan Pondok' },
-        { key: 'perizinan', label: 'IV. Perizinan Pulang' },
-        { key: 'keamanan', label: 'V. Keamanan & Pelanggaran' },
-        { key: 'jamaah', label: 'VI. Absen Sholat Jamaah' },
-        { key: 'kesehatan', label: 'VII. Kesehatan (Poskestren)' },
-        { key: 'dapur', label: 'VIII. Dapur & Konsumsi' },
-        { key: 'sarpras', label: 'IX. Sarana & Prasarana' },
-        { key: 'laundry', label: 'X. Sie Laundry Pondok' },
-        { key: 'kebersihan', label: 'XI. Kebersihan & Piket' },
-        { key: 'koperasi', label: 'XII. Koperasi Pondok' },
-        { key: 'psb', label: 'XIII. Pendaftaran Santri Baru (PSB)' },
-      ];
-      const activeCakupanItems =
-        scope === 'gabungan'
-          ? selectedDivisions.length >= ALL_DIV_KEYS.length
-            ? COVER_CAKUPAN_LIST
-            : COVER_CAKUPAN_LIST.filter((item) => selectedDivisions.includes(item.key))
-          : COVER_CAKUPAN_LIST.filter((item) => item.key === scope);
-
-      const cakupanContainers = Array.from(
-        searchContainer.querySelectorAll<HTMLElement>('div, section')
-      ).filter((el) => {
-        if (el === searchContainer) return false;
-        if (approvalEl && (el === approvalEl || el.contains(approvalEl))) return false;
-        if (outermostDivSections.some((d) => d === el || d.contains(el) || el.contains(d))) return false;
-        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        return /cakupan\s+data\s+laporan/i.test(txt) && txt.length < 2200 && el.children.length >= 2;
-      });
-      const targetCakupanWrap =
-        cakupanContainers.find(
-          (cand) => !cakupanContainers.some((other) => other !== cand && cand.contains(other))
-        ) || null;
-
-      if (targetCakupanWrap) {
-        const kids = Array.from(targetCakupanWrap.children) as HTMLElement[];
-        const headingChild =
-          kids.find((k) => /cakupan\s+data\s+laporan/i.test((k.textContent || '').trim())) ||
-          kids[0];
-        kids.forEach((k) => {
-          if (k !== headingChild) {
-            k.setAttribute('data-siap-hidden-cakupan', 'true');
-          }
-        });
-        const cakupanGrid = document.createElement('div');
-        cakupanGrid.setAttribute('data-siap-cakupan-clone', 'true');
-        cakupanGrid.className =
-          'grid grid-cols-3 gap-x-6 gap-y-1 items-start text-[8.5pt] leading-snug text-slate-700 mt-2';
-
-        const col1Count = activeCakupanItems.length === 13 ? 5 : Math.ceil(activeCakupanItems.length / 3);
-        const col2Count =
-          activeCakupanItems.length === 13
-            ? 5
-            : Math.ceil((activeCakupanItems.length - col1Count) / 2);
-        const colSlices = [
-          activeCakupanItems.slice(0, col1Count),
-          activeCakupanItems.slice(col1Count, col1Count + col2Count),
-          activeCakupanItems.slice(col1Count + col2Count),
-        ];
-
-        colSlices.forEach((colItems) => {
-          const colDiv = document.createElement('div');
-          colDiv.className = 'space-y-1 min-w-0';
-          colItems.forEach((item) => {
-            const itemEl = document.createElement('div');
-            itemEl.className = 'font-medium text-slate-800';
-            itemEl.textContent = item.label;
-            colDiv.appendChild(itemEl);
-          });
-          cakupanGrid.appendChild(colDiv);
-        });
-        targetCakupanWrap.appendChild(cakupanGrid);
+    const origCoverCandidates = Array.from(
+      searchContainer.querySelectorAll<HTMLElement>('section, div, header')
+    ).filter((el) => {
+      if (!isBeforeMainDivs(el)) return false;
+      const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!txt || txt.length > 3500) return false;
+      if (
+        /Ringkasan\s+Eksekutif|Struktur\s+Personalia|\bDEWAN\s+HARIAN\b|DOKUMEN\s+LAPORAN\s+RESMI/i.test(
+          txt
+        )
+      ) {
+        return false;
       }
-
-      // 0a-2. Hapus total "Disusun oleh: ..." pada halaman Cover dan sisakan "Dicetak: ..." di sisi kanan bawah
-      const firstBabNode = outermostDivSections[0] || div1ScopeEl || null;
-      const isInCoverArea = (el: HTMLElement): boolean => {
-        if (el === searchContainer) return false;
-        if (outermostDivSections.some((d) => el === d || d.contains(el) || el.contains(d))) return false;
-        if (approvalEl && (el === approvalEl || approvalEl.contains(el) || el.contains(approvalEl))) return false;
-        if (
-          firstBabNode &&
-          !(el.compareDocumentPosition(firstBabNode) & Node.DOCUMENT_POSITION_FOLLOWING)
-        ) {
-          return false;
-        }
-        return true;
-      };
-
-      const authorBlocks = Array.from(
-        searchContainer.querySelectorAll<HTMLElement>('div, p, span, footer, section')
-      ).filter((el) => {
-        if (!isInCoverArea(el)) return false;
-        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (!txt || txt.length > 450) return false;
-        if (/cakupan\s+data\s+laporan|laporan\s+gabungan\s+pengurus/i.test(txt)) return false;
-        if (/dicetak\s*:/i.test(txt)) return false;
-        return /disusun\s+oleh/i.test(txt);
-      });
-
-      const outermostAuthorBlocks = authorBlocks.filter(
-        (cand) => !authorBlocks.some((other) => other !== cand && cand.contains(other))
+      return /CAKUPAN\s+DATA\s+LAPORAN|LAPORAN\s+(?:GABUNGAN|BULANAN|MINGGUAN|OPERASIONAL)\s+PENGURUS/i.test(
+        txt
       );
-
-      outermostAuthorBlocks.forEach((blk) => {
-        blk.setAttribute('data-siap-hidden-cover-author', 'true');
-        const parent = blk.parentElement;
-        if (parent && isInCoverArea(parent)) {
-          const sibs = Array.from(parent.children) as HTMLElement[];
-          const dateSib = sibs.find(
-            (s) => s !== blk && /dicetak\s*:/i.test((s.textContent || '').trim())
-          );
-          if (dateSib) {
-            dateSib.setAttribute('data-siap-cover-date-right', 'true');
-          }
-        }
+    });
+    origCoverCandidates
+      .filter((cand) => !origCoverCandidates.some((other) => other !== cand && cand.contains(other)))
+      .forEach((coverEl) => {
+        coverEl.setAttribute('data-siap-hidden-cover', 'true');
       });
 
-      // Fallback apabila "Disusun oleh:" dan "Dicetak:" berada dalam elemen yang sama tanpa pembungkus terpisah
-      Array.from(searchContainer.querySelectorAll<HTMLElement>('div, p, span')).forEach((el) => {
-        if (!isInCoverArea(el)) return;
-        if (el.closest('[data-siap-hidden-cover-author="true"]')) return;
-        if (el.children.length > 0) return;
-        const rawTxt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (/disusun\s+oleh/i.test(rawTxt) && /dicetak\s*:/i.test(rawTxt)) {
-          if (!el.hasAttribute('data-siap-orig-text')) {
-            el.setAttribute('data-siap-orig-text', el.textContent || '');
-          }
-          const onlyDate = rawTxt.replace(/^[\s\S]*?(Dicetak\s*:[\s\S]*)$/i, '$1').trim();
-          el.textContent = onlyDate;
-          el.setAttribute('data-siap-cover-date-right', 'true');
-        }
+    const origKopCandidates = Array.from(
+      searchContainer.querySelectorAll<HTMLElement>('section, div, header')
+    ).filter((el) => {
+      if (!isBeforeMainDivs(el)) return false;
+      if (el.closest('[data-siap-hidden-cover="true"]')) return false;
+      const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!txt || txt.length > 900) return false;
+      if (
+        /Ringkasan\s+Eksekutif|Struktur\s+Personalia|\bDEWAN\s+HARIAN\b|CAKUPAN\s+DATA\s+LAPORAN|LAPORAN\s+GABUNGAN/i.test(
+          txt
+        )
+      ) {
+        return false;
+      }
+      return (
+        /DOKUMEN\s+LAPORAN\s+RESMI/i.test(txt) ||
+        ((/معهد النور|PONDOK\s+PESANTREN\s+AN-NUR\s+1/i.test(txt)) &&
+          /(?:0341|805610|Diponegoro|Bululawang)/i.test(txt))
+      );
+    });
+    origKopCandidates
+      .filter((cand) => !origKopCandidates.some((other) => other !== cand && cand.contains(other)))
+      .forEach((kopEl) => {
+        kopEl.setAttribute('data-siap-hidden-kop', 'true');
       });
-
-      // Pastikan elemen "Dicetak: ..." di Cover tetap berada di sisi kanan bawah
-      Array.from(searchContainer.querySelectorAll<HTMLElement>('div, p, span')).forEach((el) => {
-        if (!isInCoverArea(el)) return;
-        if (el.closest('[data-siap-hidden-cover-author="true"]')) return;
-        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (/^dicetak\s*:/i.test(txt) && txt.length < 120 && el.children.length <= 2) {
-          el.setAttribute('data-siap-cover-date-right', 'true');
-        }
-      });
-    }
 
     // 0b. Penataan Grafik di Ringkasan Eksekutif -> Pindahkan ke Bab II (Keuangan) & Bab VIII (Dapur)
     const execCandidates = allSectionDivs.filter((el) => {
@@ -4976,14 +5040,27 @@ export default function PusatLaporanPage() {
       }
 
       if (personaliaSource) {
-        const adminEls = Array.from(adminScopeEl.querySelectorAll('*')) as HTMLElement[];
-        const headingMatches = adminEls.filter((el) => {
+        const isOutsideNonAdminBab = (el: HTMLElement): boolean => {
+          if (el === searchContainer) return false;
+          if (approvalEl && (el === approvalEl || el.contains(approvalEl) || approvalEl.contains(el))) {
+            return false;
+          }
+          if (execSectionEl && (el === execSectionEl || el.contains(execSectionEl))) return false;
+          return !outermostDivSections.some(
+            (d) => d !== div1ScopeEl && (el === d || el.contains(d) || d.contains(el))
+          );
+        };
+
+        const scanEls = Array.from(searchContainer.querySelectorAll('*')) as HTMLElement[];
+        const headingMatches = scanEls.filter((el) => {
+          if (!isOutsideNonAdminBab(el)) return false;
           if (el.closest('[data-siap-personalia-clone="true"]')) return false;
-          if (approvalEl && (el === approvalEl || approvalEl.contains(el))) return false;
+          if (el.closest('[data-siap-hidden-cover="true"]')) return false;
+          if (el.closest('[data-siap-hidden-kop="true"]')) return false;
           const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
           return (
             txt.length > 0 &&
-            txt.length < 140 &&
+            txt.length < 180 &&
             /struktur\s+(personalia|kepengurusan|pengurus|organisasi)|personalia\s+pengurus|susunan\s+(pengurus|personalia|kepengurusan)|daftar\s+(pengurus|personalia)|bagan\s+(pengurus|personalia)/i.test(
               txt
             )
@@ -4991,18 +5068,30 @@ export default function PusatLaporanPage() {
         });
         const headingEl = headingMatches[0] || null;
 
+        const createPersonaliaClone = (): HTMLElement => {
+          const wrap = document.createElement('div');
+          wrap.setAttribute('data-siap-personalia-clone', 'true');
+          wrap.innerHTML = personaliaSource.innerHTML;
+          const firstSheet = wrap.querySelector<HTMLElement>('[data-siap-personalia-sheet="pengurus"]');
+          if (firstSheet) {
+            if (showCoverAndApproval) {
+              firstSheet.setAttribute('data-siap-page-start', 'true');
+              firstSheet.classList.add('break-before-page', 'print:break-before-page');
+            } else {
+              firstSheet.removeAttribute('data-siap-page-start');
+              firstSheet.classList.remove('break-before-page', 'print:break-before-page');
+            }
+          }
+          return wrap;
+        };
+
         let cloneWrap: HTMLElement | null = null;
         if (headingEl && headingEl.parentElement) {
-          cloneWrap = document.createElement('div');
-          cloneWrap.setAttribute('data-siap-personalia-clone', 'true');
-          cloneWrap.setAttribute('data-siap-page-start', 'true');
-          cloneWrap.className = 'break-before-page print:break-before-page';
-          cloneWrap.innerHTML = personaliaSource.innerHTML;
-
+          cloneWrap = createPersonaliaClone();
           const parent = headingEl.parentElement;
           const parentText = (parent.textContent || '').replace(/\s+/g, ' ');
           const isDedicatedWrapper =
-            parent !== adminScopeEl &&
+            parent !== div1ScopeEl &&
             parent !== searchContainer &&
             parentText.length < 25000 &&
             !/Santri\s+Aktif|\bDivisi\s+I\b|Ringkasan\s+Eksekutif|Daftar\s+Kamar/i.test(parentText);
@@ -5015,11 +5104,9 @@ export default function PusatLaporanPage() {
             parent.insertBefore(cloneWrap, headingEl);
           }
         } else {
-          const fallbackCandidates = adminEls.filter((el) => {
-            if (el === adminScopeEl || el === searchContainer) return false;
-            if (approvalEl && (el === approvalEl || el.contains(approvalEl) || approvalEl.contains(el))) {
-              return false;
-            }
+          const fallbackCandidates = scanEls.filter((el) => {
+            if (!isOutsideNonAdminBab(el)) return false;
+            if (el === div1ScopeEl || el === searchContainer) return false;
             const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
             if (txt.length === 0 || txt.length > 25000) return false;
             if (/Santri\s+Aktif|Ringkasan\s+Eksekutif|Lembar\s+Pengesahan|Daftar\s+Kamar|\bDivisi\s+(I|II|III)\b/i.test(txt)) {
@@ -5031,18 +5118,14 @@ export default function PusatLaporanPage() {
                 txt.includes('Direktur Pendidikan') ||
                 txt.includes('DEWAN HARIAN') ||
                 txt.includes('Dewan Harian')) &&
-              txt.includes('Kepala Pondok')
+              (txt.includes('Kepala Pondok') || txt.includes('Ketua'))
             );
           });
           const outermostFallback = fallbackCandidates.find(
-            (cand) => !fallbackCandidates.some((other) => other !== cand && other.contains(cand))
+            (cand) => !fallbackCandidates.some((other) => other !== cand && cand.contains(other))
           );
           if (outermostFallback && outermostFallback.parentElement) {
-            cloneWrap = document.createElement('div');
-            cloneWrap.setAttribute('data-siap-personalia-clone', 'true');
-            cloneWrap.setAttribute('data-siap-page-start', 'true');
-            cloneWrap.className = 'break-before-page print:break-before-page';
-            cloneWrap.innerHTML = personaliaSource.innerHTML;
+            cloneWrap = createPersonaliaClone();
             outermostFallback.setAttribute('data-siap-hidden-personalia', 'true');
             outermostFallback.parentElement.insertBefore(cloneWrap, outermostFallback);
           }
@@ -5053,15 +5136,15 @@ export default function PusatLaporanPage() {
           searchContainer.querySelectorAll('div, section, table, ul, ol, p, h3, h4, h5, h6, li, tr')
         ) as HTMLElement[];
         const duplicateOldBlocks = postScanEls.filter((el) => {
-          if (el === adminScopeEl || el === searchContainer) return false;
+          if (el === div1ScopeEl || el === searchContainer) return false;
+          if (!isOutsideNonAdminBab(el)) return false;
           if (el.closest('[data-siap-personalia-clone="true"]')) return false;
           if (el.closest('[data-siap-kamar-grid="true"]')) return false;
           if (el.closest('[data-siap-kpi-grid="true"]')) return false;
+          if (el.closest('[data-siap-hidden-cover="true"]')) return false;
+          if (el.closest('[data-siap-hidden-kop="true"]')) return false;
           if (cloneWrap && (el === cloneWrap || el.contains(cloneWrap))) return false;
           if (el.closest('[data-siap-hidden-personalia="true"]')) return false;
-          if (approvalEl && (el === approvalEl || el.contains(approvalEl) || approvalEl.contains(el))) {
-            return false;
-          }
           const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
           if (txt.length === 0 || txt.length > 25000) return false;
           if (
@@ -5071,19 +5154,18 @@ export default function PusatLaporanPage() {
           ) {
             return false;
           }
-          const insideAdmin = adminScopeEl.contains(el);
           if (
             /(?:Dewan\s+Pengasuh|Pengasuh\s+Pondok|Dzurriyah|Direktur\s+Pendidikan)/i.test(txt) &&
             txt.length < 4000
           ) {
             return true;
           }
-          if (!insideAdmin) return false;
           return (
             /\bI\.\s*DEWAN\s*HARIAN\b/i.test(txt) ||
             /\bII\.\s*PLENO\b/i.test(txt) ||
+            /Penanggung\s+Jawab:\s*Data\s+Pengurus/i.test(txt) ||
             /pengasuh|dzurriyah|zurriyah|direktur\s+pendidikan/i.test(txt) ||
-            /\b[A-M]\.\s*(?:Dewan\s+Pengasuh|Pengasuh\s+Pondok|Direktur\s+Pendidikan|Sie\s+Kegiatan|Sie\s+Keamanan|Sie\s+Kesehatan|Sie\s+Kebersihan|Sie\s+Sarpras|Sie\s+Dapur|Sie\s+Koperasi|Sie\s+Koprasi|Sie\s+Laundry|Operator\s+EMIS|Guru\s+Bantu|Musyrif\s+Kamar)\b/i.test(
+            /\b[A-M]\.\s*(?:Dewan\s+Pengasuh|Pengasuh\s+Pondok|Direktur\s+Pendidikan|Ketua|Wakil\s+Ketua|Sekretaris|Bendahara|Sie\s+Kegiatan|Sie\s+Keamanan|Sie\s+Kesehatan|Sie\s+Kebersihan|Sie\s+Sarpras|Sie\s+Dapur|Sie\s+Koperasi|Sie\s+Koprasi|Sie\s+Laundry|Operator\s+EMIS|Guru\s+Bantu|Musyrif\s+Kamar)\b/i.test(
               txt
             ) ||
             /^\s*(?:\d+\.\s*)?(?:Pengasuh\s+Pondok|Dewan\s+Pengasuh|Direktur\s+Pendidikan|Kepala\s+Pondok|Wakil\s+Kepala\s+Pondok|Sekretaris|Wakil\s+Sekretaris|Bendahara|Wakil\s+Bendahara|Sie\s+(?:Kegiatan|Keamanan|Kesehatan|Kebersihan|Sarpras|Dapur|Koperasi|Koprasi|Laundry)|Operator\s+EMIS|Guru\s+Bantu|Musyrif\s+Kamar)\s*:/i.test(
@@ -5093,12 +5175,16 @@ export default function PusatLaporanPage() {
           );
         });
         if (!cloneWrap && duplicateOldBlocks.length > 0 && duplicateOldBlocks[0].parentElement) {
-          cloneWrap = document.createElement('div');
-          cloneWrap.setAttribute('data-siap-personalia-clone', 'true');
-          cloneWrap.setAttribute('data-siap-page-start', 'true');
-          cloneWrap.className = 'break-before-page print:break-before-page';
-          cloneWrap.innerHTML = personaliaSource.innerHTML;
+          cloneWrap = createPersonaliaClone();
           duplicateOldBlocks[0].parentElement.insertBefore(cloneWrap, duplicateOldBlocks[0]);
+        } else if (!cloneWrap) {
+          cloneWrap = createPersonaliaClone();
+          const anchorTarget = execSectionEl || div1ScopeEl || searchContainer.firstElementChild;
+          if (anchorTarget && anchorTarget.parentElement) {
+            anchorTarget.parentElement.insertBefore(cloneWrap, anchorTarget);
+          } else {
+            searchContainer.prepend(cloneWrap);
+          }
         }
         for (const oldBlk of duplicateOldBlocks) {
           if (cloneWrap && (oldBlk === cloneWrap || oldBlk.contains(cloneWrap))) continue;
@@ -5315,6 +5401,22 @@ export default function PusatLaporanPage() {
             }
           });
         }
+      }
+    }
+
+    if (execSectionEl && (administrasiVisible || showCoverAndApproval)) {
+      execSectionEl.setAttribute('data-siap-page-start', 'true');
+      if (!execSectionEl.classList.contains('break-before-page')) {
+        execSectionEl.classList.add('break-before-page', 'print:break-before-page');
+        execSectionEl.setAttribute('data-siap-added-break-cls', 'true');
+      }
+    }
+
+    if (div1ScopeEl && (showCoverAndApproval || administrasiVisible || Boolean(execSectionEl))) {
+      div1ScopeEl.setAttribute('data-siap-page-start', 'true');
+      if (!div1ScopeEl.classList.contains('break-before-page')) {
+        div1ScopeEl.classList.add('break-before-page', 'print:break-before-page');
+        div1ScopeEl.setAttribute('data-siap-added-break-cls', 'true');
       }
     }
 
@@ -6782,6 +6884,8 @@ export default function PusatLaporanPage() {
       {/* Aturan Cetak A4 untuk PDF Bersih */}
       <style jsx global>{`
         [data-siap-hidden-personalia="true"],
+        [data-siap-hidden-cover="true"],
+        [data-siap-hidden-kop="true"],
         [data-siap-hidden-cakupan="true"],
         [data-siap-hidden-cover-author="true"],
         [data-siap-hidden-approval="true"],
@@ -6793,6 +6897,21 @@ export default function PusatLaporanPage() {
         [data-siap-hidden-dup="true"],
         [data-siap-hidden-chart="true"] {
           display: none !important;
+        }
+        @media screen {
+          [data-siap-print-shell="true"],
+          [data-siap-print-shell="true"] > thead,
+          [data-siap-print-shell="true"] > tbody,
+          [data-siap-print-shell="true"] > thead > tr,
+          [data-siap-print-shell="true"] > tbody > tr,
+          [data-siap-print-shell="true"] > thead > tr > td,
+          [data-siap-print-shell="true"] > tbody > tr > td {
+            display: block !important;
+            width: 100% !important;
+            padding: 0 !important;
+            border: 0 !important;
+            background: transparent !important;
+          }
         }
         #pusat-laporan-dokumen [data-siap-cover-date-right="true"],
         [data-siap-laporan-doc="true"] [data-siap-cover-date-right="true"] {
@@ -6878,8 +6997,8 @@ export default function PusatLaporanPage() {
         }
         #pusat-laporan-dokumen [data-siap-personalia-clone="true"] p,
         #pusat-laporan-dokumen [data-siap-personalia-clone="true"] h5 {
-          font-size: 9.5pt !important;
-          line-height: 1.375 !important;
+          font-size: 9pt !important;
+          line-height: 1.3 !important;
         }
         #pusat-laporan-dokumen [data-siap-personalia-clone="true"] [data-siap-musyrif-item="true"],
         #pusat-laporan-dokumen [data-siap-personalia-clone="true"] [data-siap-musyrif-item="true"] span {
@@ -6887,7 +7006,7 @@ export default function PusatLaporanPage() {
           line-height: 1.25 !important;
         }
         #pusat-laporan-dokumen [data-siap-personalia-clone="true"] h4 {
-          font-size: 11.5pt !important;
+          font-size: 11pt !important;
           font-weight: 700 !important;
         }
         #pusat-laporan-dokumen table,
@@ -6908,9 +7027,9 @@ export default function PusatLaporanPage() {
         #pusat-laporan-dokumen [data-siap-personalia-clone="true"] table,
         #pusat-laporan-dokumen [data-siap-personalia-clone="true"] table th,
         #pusat-laporan-dokumen [data-siap-personalia-clone="true"] table td {
-          font-size: 8.5pt !important;
-          line-height: 1.25 !important;
-          padding: 3px 6px !important;
+          font-size: 8pt !important;
+          line-height: 1.2 !important;
+          padding: 2px 5px !important;
         }
         #pusat-laporan-dokumen table[data-siap-tunggakan-table="true"],
         #pusat-laporan-dokumen table[data-siap-tunggakan-table="true"] th,
@@ -7005,12 +7124,57 @@ export default function PusatLaporanPage() {
         @media print {
           @page {
             size: A4 portrait;
-            margin: 12mm 14mm;
+            margin: 7mm 12mm 11mm 12mm;
+          }
+          ${
+            showCoverAndApproval
+              ? `@page :first {
+            size: A4 portrait;
+            margin: 0mm;
+          }`
+              : ''
           }
           body {
             background: #ffffff !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
+          }
+          [data-siap-cover-page="true"] {
+            min-height: 296mm !important;
+            height: 296mm !important;
+            width: 100% !important;
+            border: 0 !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            break-after: page !important;
+            page-break-after: always !important;
+            overflow: hidden !important;
+          }
+          [data-siap-print-shell="true"] {
+            display: table !important;
+            width: 100% !important;
+            border-collapse: collapse !important;
+            overflow: visible !important;
+          }
+          [data-siap-print-shell="true"] > thead {
+            display: table-header-group !important;
+          }
+          [data-siap-print-shell="true"] > tbody {
+            display: table-row-group !important;
+          }
+          [data-siap-print-shell="true"] > thead > tr,
+          [data-siap-print-shell="true"] > tbody > tr {
+            display: table-row !important;
+            break-inside: auto !important;
+            page-break-inside: auto !important;
+          }
+          [data-siap-print-shell="true"] > thead > tr > td,
+          [data-siap-print-shell="true"] > tbody > tr > td {
+            display: table-cell !important;
+            padding: 0 !important;
+            border: 0 !important;
+            vertical-align: top !important;
+            overflow: visible !important;
           }
           #pusat-laporan-dokumen,
           [data-siap-laporan-doc="true"] {
@@ -7493,33 +7657,35 @@ export default function PusatLaporanPage() {
             </div>
           </div>
 
-          {/* Sumber tersembunyi Struktur Personalia baku (Bagian I Dewan Harian + Bagian II Divisi-Divisi) */}
+          {/* Sumber tersembunyi Struktur Personalia baku (Lembar 1: Pengurus, Lembar 2: Musyrif Kamar) */}
           <div ref={personaliaSourceRef} className="hidden" aria-hidden="true">
+            {/* LEMBAR 1: STRUKTUR PERSONALIA PENGURUS AKTIF (DEWAN HARIAN + DIVISI A-J) */}
             <div
+              data-siap-personalia-sheet="pengurus"
               data-siap-page-start="true"
-              className="break-before-page print:break-before-page pt-1 space-y-2.5"
+              className="break-before-page print:break-before-page pt-0.5 space-y-2"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-1">
                 <div>
-                  <h4 className="text-[11.5pt] font-bold uppercase tracking-wider text-slate-900">
+                  <h4 className="text-[11pt] font-bold uppercase tracking-wider text-slate-900">
                     A. Struktur Personalia Pengurus Aktif
                   </h4>
-                  <p className="text-[9.5pt] leading-snug text-slate-600">
+                  <p className="text-[8.5pt] leading-tight text-slate-600">
                     Susunan Dewan Harian &amp; Divisi Kepengurusan Aktif
                   </p>
                 </div>
-                <span className="text-[9.5pt] leading-snug font-semibold text-slate-600">
-                  Total {strukturPersonalia.totalOperationalAssignments} Penugasan
+                <span className="text-[8.5pt] leading-tight font-semibold text-slate-600 tabular-nums">
+                  {pengurusAktifCount} Pengurus Aktif
                 </span>
               </div>
 
-              {/* BAGIAN I: DEWAN HARIAN (Hierarki: Pimpinan Harian di atas, lalu Kesekretariatan & Kebendaharaan) */}
-              <div className="space-y-1.5">
-                <h5 className="text-[9.5pt] font-bold uppercase tracking-wider text-emerald-800">
+              {/* BAGIAN I: DEWAN HARIAN */}
+              <div className="space-y-1">
+                <h5 className="text-[8.5pt] font-bold uppercase tracking-wider text-emerald-800">
                   BAGIAN I &bull; DEWAN HARIAN
                 </h5>
-                <div className="space-y-2 text-[9pt] leading-snug">
-                  <div className="grid grid-cols-2 gap-2.5 items-stretch">
+                <div className="space-y-1.5 text-[8.5pt] leading-tight">
+                  <div className="grid grid-cols-2 gap-2 items-stretch">
                     {[
                       strukturPersonalia.dewanHarianSlots[0],
                       strukturPersonalia.dewanHarianSlots[1],
@@ -7527,19 +7693,19 @@ export default function PusatLaporanPage() {
                       slot ? (
                         <div
                           key={slot.nomor}
-                          className="border border-emerald-200 rounded-xl overflow-hidden bg-emerald-50/40 px-3 py-2 break-inside-avoid"
+                          className="border border-emerald-200 rounded-xl overflow-hidden bg-emerald-50/40 px-2.5 py-1.5 break-inside-avoid"
                         >
-                          <span className="text-[8pt] font-bold uppercase tracking-wide text-emerald-800 block">
+                          <span className="text-[7.5pt] font-bold uppercase tracking-wide text-emerald-800 block">
                             {slot.nomor}. {slot.jabatan}
                           </span>
-                          <span className="text-[9.5pt] font-bold text-slate-900 block mt-0.5 break-words">
+                          <span className="text-[9pt] font-bold text-slate-900 block mt-0.5 break-words">
                             {slot.names.length > 0 ? slot.names.join(', ') : '-'}
                           </span>
                         </div>
                       ) : null
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5 items-stretch">
+                  <div className="grid grid-cols-2 gap-2 items-stretch">
                     {[
                       [strukturPersonalia.dewanHarianSlots[2], strukturPersonalia.dewanHarianSlots[3]],
                       [strukturPersonalia.dewanHarianSlots[4], strukturPersonalia.dewanHarianSlots[5]],
@@ -7550,11 +7716,11 @@ export default function PusatLaporanPage() {
                       >
                         {pair.map((slot) =>
                           slot ? (
-                            <div key={slot.nomor} className="px-3 py-2 flex-1">
-                              <span className="text-[8pt] font-bold uppercase tracking-wide text-emerald-800 block">
+                            <div key={slot.nomor} className="px-2.5 py-1.5 flex-1">
+                              <span className="text-[7.5pt] font-bold uppercase tracking-wide text-emerald-800 block">
                                 {slot.nomor}. {slot.jabatan}
                               </span>
-                              <span className="text-[9pt] font-semibold text-slate-900 block mt-0.5 break-words">
+                              <span className="text-[8.5pt] font-semibold text-slate-900 block mt-0.5 break-words">
                                 {slot.names.length > 0 ? slot.names.join(', ') : '-'}
                               </span>
                             </div>
@@ -7566,81 +7732,40 @@ export default function PusatLaporanPage() {
                 </div>
               </div>
 
-              {/* BAGIAN II: DIVISI-DIVISI */}
-              <div className="space-y-1.5">
-                <h5 className="text-[9.5pt] font-bold uppercase tracking-wider text-emerald-800">
+              {/* BAGIAN II: DIVISI-DIVISI (TANPA MUSYRIF KAMAR) */}
+              <div className="space-y-1">
+                <h5 className="text-[8.5pt] font-bold uppercase tracking-wider text-emerald-800">
                   BAGIAN II &bull; DIVISI-DIVISI
                 </h5>
-                <div className="grid grid-cols-2 gap-2.5 text-[9.5pt] leading-snug">
-                  {strukturPersonalia.plenoSections.map((sec) => {
-                    const isMusyrif = sec.letter === 'K';
-                    const mid = Math.ceil(sec.members.length / 2);
-                    const halves = isMusyrif
-                      ? [sec.members.slice(0, mid), sec.members.slice(mid)]
-                      : [sec.members];
-
-                    return (
+                <div className="grid grid-cols-2 gap-2 text-[8.5pt] leading-tight">
+                  {strukturPersonalia.plenoSections
+                    .filter((sec) => sec.letter !== 'K')
+                    .map((sec) => (
                       <div
                         key={sec.letter}
-                        className={`border border-slate-200 rounded-xl overflow-hidden break-inside-avoid ${
-                          isMusyrif ? 'col-span-2' : ''
-                        }`}
+                        className="border border-slate-200 rounded-xl overflow-hidden break-inside-avoid"
                       >
                         <div className="bg-slate-100 px-2.5 py-1 border-b border-slate-200 flex items-center justify-between gap-2">
-                          <span className="text-[9.5pt] font-bold text-slate-900 leading-snug">
+                          <span className="text-[8.5pt] font-bold text-slate-900 leading-tight">
                             {sec.letter}. {sec.label}
                           </span>
-                          <span className="text-[8.5pt] font-semibold text-slate-600 tabular-nums leading-tight">
+                          <span className="text-[8pt] font-semibold text-slate-600 tabular-nums leading-tight">
                             {sec.members.length} Org
                           </span>
                         </div>
                         {sec.members.length === 0 ? (
-                          <p className="px-2.5 py-1.5 text-[8.5pt] leading-tight italic text-slate-400">
+                          <p className="px-2.5 py-1 text-[8pt] leading-tight italic text-slate-400">
                             Belum ada personel ditugaskan
                           </p>
-                        ) : isMusyrif ? (
-                          <div className="grid grid-cols-2 gap-2.5 p-2" data-siap-compact-table="true">
-                            {halves.map((half, colIdx) => {
-                              const offset = colIdx === 0 ? 0 : mid;
-                              return (
-                                <div
-                                  key={`K-col-${colIdx}`}
-                                  className="border border-slate-200 rounded-lg overflow-hidden bg-white divide-y divide-slate-100"
-                                >
-                                  {half.length === 0 ? (
-                                    <div className="px-2 py-1 text-[8.5pt] italic text-slate-400">-</div>
-                                  ) : (
-                                    half.map((m, idx) => (
-                                      <div
-                                        key={`K-${offset + idx}`}
-                                        data-siap-musyrif-item="true"
-                                        className="px-2.5 py-1 flex flex-col text-[8.5pt] leading-tight"
-                                      >
-                                        <span className="font-semibold text-slate-900">
-                                          <span className="text-slate-500 font-mono tabular-nums mr-1">
-                                            {offset + idx + 1}.
-                                          </span>
-                                          {m.nama}
-                                        </span>
-                                        <span className="text-slate-600 pl-3.5">
-                                          {m.peran}
-                                        </span>
-                                      </div>
-                                    ))
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
                         ) : (
-                          <table className="w-full text-[8.5pt] leading-tight border-collapse" data-siap-compact-table="true">
+                          <table className="w-full text-[8pt] leading-tight border-collapse" data-siap-compact-table="true">
                             <tbody>
                               {sec.members.map((m, idx) => (
                                 <tr key={`${sec.letter}-${idx}`} className="border-t first:border-t-0 border-slate-100">
-                                  <td className="px-2 py-0.5 w-6 text-slate-500 font-mono tabular-nums align-top">
+                                  <td className="px-2 py-0.5 w-5 text-slate-500 font-mono tabular-nums align-top">
                                     {idx + 1}.
                                   </td>
-                                  <td className="px-2 py-0.5 font-semibold text-slate-900 align-top">
+                                  <td className="px-1.5 py-0.5 font-semibold text-slate-900 align-top">
                                     {m.nama}
                                   </td>
                                   <td className="px-2 py-0.5 text-right text-slate-600 whitespace-nowrap align-top">
@@ -7652,11 +7777,82 @@ export default function PusatLaporanPage() {
                           </table>
                         )}
                       </div>
-                    );
-                  })}
+                    ))}
                 </div>
               </div>
             </div>
+
+            {/* LEMBAR 2: DAFTAR MUSYRIF KAMAR (HALAMAN KHUSUS 2 KOLOM SIMETRIS) */}
+            {(() => {
+              const musyrifSec = strukturPersonalia.plenoSections.find((sec) => sec.letter === 'K');
+              const members = musyrifSec ? musyrifSec.members : [];
+              const mid = Math.ceil(members.length / 2);
+              const halves = [members.slice(0, mid), members.slice(mid)];
+              return (
+                <div
+                  data-siap-personalia-sheet="musyrif"
+                  data-siap-page-start="true"
+                  className="break-before-page print:break-before-page pt-0.5 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-1.5">
+                    <div>
+                      <h4 className="text-[11pt] font-bold uppercase tracking-wider text-slate-900">
+                        B. Daftar Musyrif Kamar
+                      </h4>
+                      <p className="text-[8.5pt] leading-tight text-slate-600">
+                        Penanggung Jawab &amp; Pendamping Kamar Santri Aktif
+                      </p>
+                    </div>
+                    <span className="text-[8.5pt] leading-tight font-semibold text-slate-600 tabular-nums">
+                      {members.length} Penugasan
+                    </span>
+                  </div>
+
+                  {members.length === 0 ? (
+                    <p className="text-[9pt] italic text-slate-500 py-4">
+                      Belum ada data musyrif kamar yang ditugaskan.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-3 items-start">
+                      {halves.map((half, colIdx) => {
+                        const offset = colIdx === 0 ? 0 : mid;
+                        return (
+                          <div
+                            key={`musyrif-sheet-col-${colIdx}`}
+                            className="border border-slate-200 rounded-xl overflow-hidden bg-white"
+                          >
+                            <table className="w-full text-[8.5pt] leading-tight border-collapse">
+                              <thead>
+                                <tr className="bg-slate-100 text-slate-700 text-left border-b border-slate-200">
+                                  <th className="px-2 py-1.5 w-7 text-center font-bold">No</th>
+                                  <th className="px-2 py-1.5 font-bold">Nama Musyrif</th>
+                                  <th className="px-2 py-1.5 text-right font-bold">Kamar</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {half.map((m, idx) => (
+                                  <tr key={`musyrif-row-${offset + idx}`} data-siap-musyrif-item="true">
+                                    <td className="px-2 py-1.5 text-center font-mono tabular-nums text-slate-500 align-top">
+                                      {offset + idx + 1}
+                                    </td>
+                                    <td className="px-2 py-1.5 font-semibold text-slate-900 align-top">
+                                      {m.nama}
+                                    </td>
+                                    <td className="px-2 py-1.5 text-right text-emerald-800 font-medium align-top">
+                                      {m.kamarName || m.peran.replace(/^Musyrif\s+Kamar\s+/i, '')}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Sumber tersembunyi Tabel Terstruktur Kegiatan Pondok untuk Bab III */}
@@ -8315,41 +8511,237 @@ export default function PusatLaporanPage() {
               renderExtraDivisionSections()}
           </div>
 
-          <div className={`${mobilePreviewOpen ? 'block' : 'hidden'} lg:block print:block space-y-6 print:space-y-5`}>
-            {!isExtraKey(scope) && (scope !== 'gabungan' || baseSelectedDivisions.length > 0) && (
-              <div ref={docWrapperRef}>
-                <LaporanDocument
-                  bundle={bundle}
-                  scope={scope}
-                  selectedDivisions={baseSelectedDivisions}
-                  showCoverAndApproval={showCoverAndApproval}
-                  showNotaLampiran={showNotaLampiran}
-                  todayStr={todayStr}
-                />
-              </div>
-            )}
+          <div className={`${mobilePreviewOpen ? 'block' : 'hidden'} lg:block print:block space-y-6 print:space-y-0`}>
+            {/* HALAMAN 1: COVER GAYA COVER HSN (GELOMBANG HIJAU SOLID DI BAWAH, BEBAS KOP & BEBAS KATA GABUNGAN) */}
+            {showCoverAndApproval && (
+              <section
+                data-siap-cover-page="true"
+                className="max-w-[210mm] mx-auto min-h-[275mm] bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden relative flex flex-col justify-between p-10 sm:p-14 print:p-[16mm_16mm_14mm_16mm] print:max-w-none print:border-0 print:rounded-none print:shadow-none"
+              >
+                {/* Gelombang Hijau Berlapis Solid di Bawah (Matching COVER HSN 2026/2027) */}
+                <svg
+                  viewBox="0 0 800 560"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 w-full h-[54%] z-0"
+                >
+                  <path
+                    d="M 0 430 C 170 280, 310 190, 520 150 C 660 124, 745 85, 800 18 L 800 560 L 0 560 Z"
+                    fill="#96D98E"
+                  />
+                  <path
+                    d="M 0 485 C 185 335, 345 250, 545 198 C 685 162, 760 112, 800 32 L 800 560 L 0 560 Z"
+                    fill="#44B631"
+                  />
+                  <path
+                    d="M 0 540 C 195 385, 385 305, 585 232 C 710 186, 775 130, 800 54 L 800 560 L 0 560 Z"
+                    fill="#2A8E1B"
+                  />
+                  <path
+                    d="M 75 560 C 260 410, 440 345, 635 270 C 735 230, 785 170, 800 105 L 800 560 Z"
+                    fill="#1E5C27"
+                  />
+                  <path
+                    d="M 150 560 C 370 505, 625 415, 800 225 L 800 560 Z"
+                    fill="#FFFFFF"
+                  />
+                  <path
+                    d="M 705 560 C 750 532, 782 500, 800 462 L 800 560 Z"
+                    fill="#96D98E"
+                  />
+                  <path
+                    d="M 730 560 C 765 538, 788 515, 800 486 L 800 560 Z"
+                    fill="#2A8E1B"
+                  />
+                </svg>
 
-            {(isExtraKey(scope) ||
-              (scope === 'gabungan' &&
-                baseSelectedDivisions.length === 0 &&
-                extraSelectedDivisions.length > 0)) && (
-              <div data-siap-laporan-doc="true" className="max-w-[210mm] mx-auto space-y-5 print:max-w-none">
-                {isExtraKey(scope) && showCoverAndApproval && (
-                  <div className="bg-white border border-slate-200 rounded-xl overflow-hidden p-6 sm:p-8 print:border-0 print:rounded-none print:p-0 print:pb-4 border-b-2 border-b-slate-800">
-                    <p className="text-[10pt] font-bold uppercase tracking-widest text-slate-500">
-                      Pondok Pesantren An-Nur 1 Bululawang · Malang
+                {/* Header Logo Kiri Atas */}
+                <div className="relative z-10 flex items-center gap-3.5">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    data-siap-live-logo="true"
+                    src={pondokLogoUrl || undefined}
+                    alt="Logo Pondok Pesantren An-Nur 1"
+                    referrerPolicy="no-referrer"
+                    className={`${pondokLogoUrl ? '' : 'hidden '}w-14 h-14 object-contain shrink-0`}
+                  />
+                  <div className="leading-tight">
+                    <p className="text-[11.5pt] font-extrabold uppercase tracking-wide text-[#1E5C27]">
+                      PONDOK PESANTREN
                     </p>
-                    <h2 className="text-[12pt] font-bold text-slate-900 mt-1">
-                      Laporan Operasional Divisi{' '}
-                      {ALL_DIVISIONS.find((d) => d.key === scope)?.label}
-                    </h2>
-                    <p className="text-[10pt] leading-relaxed text-slate-600 mt-1">
-                      Periode: <strong>{periodWindow?.label}</strong> ({periodWindow?.comparisonLabel})
+                    <p className="text-[11.5pt] font-extrabold uppercase tracking-wide text-[#1E5C27]">
+                      AN NUR 1
+                    </p>
+                    <p className="text-[6.5pt] font-bold uppercase tracking-wider text-[#2A8E1B] mt-0.5">
+                      MONGGO NDEREK - NDEREK NYITAK SHOLIHIN SHOLIHAT
                     </p>
                   </div>
+                </div>
+
+                {/* Blok Judul Utama Cover (Font Besar & Bersih Tanpa "GABUNGAN" dan Tanpa "CAKUPAN") */}
+                <div className="relative z-10 my-auto py-8 max-w-[92%]">
+                  <p className="text-[13.5pt] sm:text-[15pt] font-extrabold uppercase tracking-wider text-[#1E5C27]">
+                    {coverMeta.eyebrow}
+                  </p>
+                  <h1 className="text-[28pt] sm:text-[34pt] font-black uppercase tracking-tight leading-[1.05] text-[#2A8E1B] mt-2">
+                    {coverMeta.mainTitle}
+                    <span className="block mt-1 text-[#1E5C27]">{coverMeta.subTitle}</span>
+                  </h1>
+                  <div className="mt-5 space-y-1">
+                    <p className="text-[15pt] sm:text-[16.5pt] font-bold text-[#2A8E1B]">
+                      {coverMeta.periodLabel}
+                    </p>
+                    {coverMeta.comparisonLabel && (
+                      <p className="text-[11pt] font-semibold text-[#1E5C27]/80">
+                        {coverMeta.comparisonLabel}
+                      </p>
+                    )}
+                  </div>
+                  <div className="mt-9 space-y-1 text-[10.5pt] font-medium text-[#2A8E1B]">
+                    <p>Jl. Diponegoro IV / 2-6 Bululawang, Malang (65171)</p>
+                    <p>Jawa Timur Indonesia</p>
+                    <p className="pt-2 text-[9.5pt] font-semibold text-[#1E5C27]/85">
+                      Dicetak: {coverMeta.printedLabel}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Tahun Besar Kanan Bawah di Area Putih */}
+                <div className="relative z-10 self-end text-right pt-6">
+                  <p className="text-[42pt] sm:text-[48pt] font-black leading-none tracking-tight text-[#1E5C27] tabular-nums">
+                    {coverMeta.yearText}
+                  </p>
+                  <div className="flex items-center justify-end gap-2 mt-2">
+                    <span className="block w-28 h-[2.5px] bg-[#2A8E1B]" />
+                    <span className="block w-8 h-[2.5px] bg-[#2A8E1B]" />
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* KONTEN UTAMA DENGAN KOP SURAT RINGKAS BERULANG DI SETIAP HALAMAN (TABLE-HEADER-GROUP) */}
+            <div
+              className={`${
+                showCoverAndApproval ? 'break-before-page print:break-before-page' : ''
+              } max-w-[210mm] mx-auto print:max-w-none`}
+            >
+              <table data-siap-print-shell="true" className="w-full border-collapse">
+                <thead>
+                  <tr>
+                    <td>
+                      <div className="bg-white px-5 pt-3 pb-2 border-b-[1.5px] border-slate-800 print:px-0 print:pt-0 print:pb-1.5 mb-2.5 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            data-siap-live-logo="true"
+                            src={pondokLogoUrl || undefined}
+                            alt="Logo An-Nur 1"
+                            referrerPolicy="no-referrer"
+                            className={`${pondokLogoUrl ? '' : 'hidden '}w-11 h-11 object-contain shrink-0`}
+                          />
+                          <div className="min-w-0 leading-tight">
+                            <p className="text-[10.5pt] font-bold text-slate-900 leading-tight">
+                              معهد النور الأول الإسلامي
+                            </p>
+                            <p className="text-[11pt] font-extrabold tracking-wide text-slate-900 uppercase leading-tight">
+                              PONDOK PESANTREN AN-NUR 1
+                            </p>
+                            <p className="text-[7.5pt] text-slate-600 leading-tight mt-0.5">
+                              Jl. Diponegoro IV / 2-6 Bululawang (65171) Telp. (0341) 805610 &bull; Malang - Jawa Timur
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0 leading-tight">
+                          <p className="text-[7.5pt] font-bold uppercase tracking-wider text-slate-500">
+                            Dokumen Laporan Resmi
+                          </p>
+                          <p className="text-[8.5pt] font-bold text-emerald-800 mt-0.5">
+                            {coverMeta.shortLabel}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                </thead>
+
+                {showCoverAndApproval && (
+                  <tbody data-siap-toc-tbody="true">
+                    <tr>
+                      <td>
+                        {/* HALAMAN 2: DAFTAR ISI RAPI KHUSUS */}
+                        <section
+                          data-siap-toc-page="true"
+                          className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 print:border-0 print:rounded-none print:p-0 mb-5 print:mb-0 space-y-5"
+                        >
+                          <div className="border-b border-slate-300 pb-3 flex items-end justify-between gap-4">
+                            <div>
+                              <p className="text-[8pt] font-bold uppercase tracking-widest text-emerald-800">
+                                Indeks Dokumen &bull; {coverMeta.periodLabel}
+                              </p>
+                              <h2 className="text-[16pt] font-extrabold uppercase tracking-wide text-slate-900 mt-0.5">
+                                DAFTAR ISI
+                              </h2>
+                            </div>
+                            <span className="text-[8.5pt] font-semibold text-slate-600 tabular-nums">
+                              {tocItems.length} Bagian Dokumen
+                            </span>
+                          </div>
+
+                          <div className="divide-y divide-slate-200/80 border-b border-slate-200">
+                            {tocItems.map((item, idx) => (
+                              <div
+                                key={`${item.code}-${idx}`}
+                                className="py-2.5 flex items-baseline justify-between gap-4 text-[9.5pt]"
+                              >
+                                <div className="flex items-baseline gap-3 min-w-0">
+                                  <span className="w-16 shrink-0 font-bold text-emerald-800 tabular-nums">
+                                    {item.code}
+                                  </span>
+                                  <span className="font-bold text-slate-900">
+                                    {item.title}
+                                  </span>
+                                </div>
+                                <div className="flex items-baseline gap-2 shrink-0 text-right">
+                                  <span className="text-[8.5pt] text-slate-600">
+                                    {item.subtitle}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+                      </td>
+                    </tr>
+                  </tbody>
                 )}
 
-                {renderExtraDivisionSections()}
+                <tbody data-siap-print-body="true">
+                  <tr>
+                    <td>
+                      {!isExtraKey(scope) && (scope !== 'gabungan' || baseSelectedDivisions.length > 0) && (
+                        <div ref={docWrapperRef}>
+                          <LaporanDocument
+                            bundle={bundle}
+                            scope={scope}
+                            selectedDivisions={baseSelectedDivisions}
+                            showCoverAndApproval={showCoverAndApproval}
+                            showNotaLampiran={showNotaLampiran}
+                            todayStr={todayStr}
+                          />
+                        </div>
+                      )}
+
+                      {(isExtraKey(scope) ||
+                        (scope === 'gabungan' &&
+                          baseSelectedDivisions.length === 0 &&
+                          extraSelectedDivisions.length > 0)) && (
+                        <div
+                          data-siap-laporan-doc="true"
+                          className={`${
+                            showCoverAndApproval ? 'break-before-page print:break-before-page' : ''
+                          } space-y-5`}
+                        >
+                          {renderExtraDivisionSections()}
 
                 {showCoverAndApproval && (
                   <section
@@ -8441,8 +8833,13 @@ export default function PusatLaporanPage() {
                     </div>
                   </section>
                 )}
-              </div>
-            )}
+                      </div>
+                      )}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </>
       )}
